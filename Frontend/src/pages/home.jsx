@@ -259,9 +259,9 @@ const Home = () => {
 
               <Button
                 size="large"
-                onClick={() => navigate("/community")}
+                onClick={() => navigate("/forum")}
               >
-                Tham gia cộng đồng
+                Tham gia diễn đàn
                 <ArrowRightOutlined />
               </Button>
             </div>
@@ -416,9 +416,9 @@ const Home = () => {
           <Button
             type="primary"
             size="large"
-            onClick={() => navigate("/community")}
+            onClick={() => navigate("/forum")}
           >
-            Khám phá cộng đồng
+            Khám phá diễn đàn
             <ArrowRightOutlined />
           </Button>
         </div>

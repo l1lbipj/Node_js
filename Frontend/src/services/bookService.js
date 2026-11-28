@@ -45,6 +45,14 @@ const bookService = {
 
     return response.data;
   },
+  getBookSuggestions: async (keyword) => {
+  const response = await api.get("/books/suggestions", {
+    params: { keyword },
+  });
+
+  return response.data;
+ }
 };
+
 
 export default bookService;

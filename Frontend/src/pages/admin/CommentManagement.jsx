@@ -139,28 +139,28 @@ const CommentManagement = () => {
 
   // Xem chi tiết bình luận
   const handleViewDetail = async (commentId) => {
-    try {
-      setDetailVisible(true);
-      setDetailLoading(true);
-      setSelectedComment(null);
+  try {
+    setDetailVisible(true);
+    setDetailLoading(true);
+    setSelectedComment(null);
 
-      const response = await commentService.getCommentById(
-        token,
-        commentId,
-      );
+    const response = await commentService.getAdminCommentById(
+      token,
+      commentId,
+    );
 
-      setSelectedComment(response.data);
-    } catch (error) {
-      message.error(
-        error.response?.data?.message ||
-          "Không thể tải chi tiết bình luận",
-      );
+    setSelectedComment(response.data);
+  } catch (error) {
+    message.error(
+      error.response?.data?.message ||
+        "Không thể tải chi tiết bình luận",
+    );
 
-      setDetailVisible(false);
-    } finally {
-      setDetailLoading(false);
-    }
-  };
+    setDetailVisible(false);
+  } finally {
+    setDetailLoading(false);
+  }
+};
 
   // Xóa bình luận
   const handleDelete = async (commentId) => {

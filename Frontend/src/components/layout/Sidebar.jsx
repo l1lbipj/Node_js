@@ -113,11 +113,6 @@ const Sidebar = () => {
         label: "Tổng quan",
       },
       {
-        key: "/reader/books",
-        icon: <ReadOutlined />,
-        label: "Khám phá sách",
-      },
-      {
         key: "/reader/reviews",
         icon: <StarOutlined />,
         label: "Đánh giá của tôi",
@@ -137,6 +132,11 @@ const Sidebar = () => {
         icon: <ProfileOutlined />,
         label: "Hồ sơ cá nhân",
       },
+      {
+        key: "/reader/publisher-application",
+        icon: <ShopOutlined />,
+        label: "Đăng ký Publisher",
+      },
     ],
   };
 
@@ -146,12 +146,10 @@ const Sidebar = () => {
   // XÁC ĐỊNH MENU ĐANG ĐƯỢC CHỌN
   // ==============================
 
-  // Tìm menu khớp chính xác
   const exactMatch = menuItems.find(
     (item) => location.pathname === item.key
   );
 
-  // Tìm menu cha gần nhất
   const parentMatch = menuItems
     .filter(
       (item) =>

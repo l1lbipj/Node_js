@@ -23,7 +23,25 @@ import LogManagement from "../pages/admin/LogManagement";
 // ==============================
 
 import ReaderDashboard from "../pages/reader/ReaderDashboard";
+import ReaderReviews from "../pages/reader/ReaderReviews";
+import ReaderComments from "../pages/reader/ReaderComments";
 import ReaderProfile from "../pages/reader/ReaderProfile";
+import PublisherApplication from "../pages/reader/PublisherApplication";
+
+// ==============================
+// PUBLISHER PAGES
+// ==============================
+
+import PublisherDashboard from "../pages/publisher/PublisherDashboard";
+import PublisherReviews from "../pages/publisher/PublisherReviews";
+import PublisherRestrictedManagement from "../pages/publisher/PublisherRestrictedManagement";
+
+// ==============================
+// FORUM PAGES
+// ==============================
+
+import ForumTopics from "../pages/forum/ForumTopics";
+import ForumTopicDetail from "../pages/forum/ForumTopicDetail";
 
 // ==============================
 // AUTH PAGES
@@ -32,9 +50,6 @@ import ReaderProfile from "../pages/reader/ReaderProfile";
 import Login from "../pages/auth/Login";
 import Register from "../pages/auth/Register";
 import GoogleCallback from "../pages/auth/GoogleCallback";
-import PublisherDashboard from "../pages/publisher/PublisherDashboard";
-import PublisherReviews from "../pages/publisher/PublisherReviews";
-import PublisherRestrictedManagement from "../pages/publisher/PublisherRestrictedManagement";
 
 // ==============================
 // PUBLIC PAGES
@@ -48,7 +63,6 @@ const AppRoutes = () => {
   return (
     <BrowserRouter>
       <Routes>
-
         {/* ==============================
             CÁC TRANG CÔNG KHAI
         ============================== */}
@@ -66,10 +80,7 @@ const AppRoutes = () => {
 
         <Route path="/books" element={<Books />} />
 
-        <Route
-          path="/books/:id"
-          element={<BookDetail />}
-        />
+        <Route path="/books/:id" element={<BookDetail />} />
 
         {/* ==============================
             CÁC TRANG YÊU CẦU ĐĂNG NHẬP
@@ -79,11 +90,24 @@ const AppRoutes = () => {
           <Route element={<MainLayout />}>
 
             {/* ==============================
+                FORUM - TẤT CẢ VAI TRÒ
+            ============================== */}
+
+            <Route
+              path="/forum"
+              element={<ForumTopics />}
+            />
+
+            <Route
+              path="/forum/:id"
+              element={<ForumTopicDetail />}
+            />
+
+            {/* ==============================
                 ADMIN
             ============================== */}
 
             <Route element={<RoleRoute allowedRoles={["admin"]} />}>
-
               <Route
                 path="/admin"
                 element={<AdminDashboard />}
@@ -123,7 +147,6 @@ const AppRoutes = () => {
                 path="/admin/logs"
                 element={<LogManagement />}
               />
-
             </Route>
 
             {/* ==============================
@@ -131,11 +154,30 @@ const AppRoutes = () => {
             ============================== */}
 
             <Route element={<RoleRoute allowedRoles={["publisher"]} />}>
-              <Route path="/publisher" element={<PublisherDashboard />} />
-              <Route path="/publisher/books" element={<PublisherDashboard />} />
-              <Route path="/publisher/reviews" element={<PublisherReviews />} />
-              <Route path="/publisher/comments" element={<PublisherRestrictedManagement type="comments" />} />
-              <Route path="/publisher/reports" element={<PublisherRestrictedManagement type="reports" />} />
+              <Route
+                path="/publisher"
+                element={<PublisherDashboard />}
+              />
+
+              <Route
+                path="/publisher/books"
+                element={<PublisherDashboard />}
+              />
+
+              <Route
+                path="/publisher/reviews"
+                element={<PublisherReviews />}
+              />
+
+              <Route
+                path="/publisher/comments"
+                element={<PublisherRestrictedManagement type="comments" />}
+              />
+
+              <Route
+                path="/publisher/reports"
+                element={<PublisherRestrictedManagement type="reports" />}
+              />
             </Route>
 
             {/* ==============================
@@ -143,7 +185,6 @@ const AppRoutes = () => {
             ============================== */}
 
             <Route element={<RoleRoute allowedRoles={["reader"]} />}>
-
               <Route
                 path="/reader"
                 element={<ReaderDashboard />}
@@ -160,27 +201,25 @@ const AppRoutes = () => {
               />
 
               <Route
-                path="/reader/books"
-                element={<div>Khám phá sách</div>}
+                path="/reader/publisher-application"
+                element={<PublisherApplication />}
               />
 
               <Route
-                path="/reader/reviews"
-                element={<div>Đánh giá của tôi</div>}
+                 path="/reader/reviews"
+                 element={<ReaderReviews />}
               />
 
               <Route
                 path="/reader/comments"
-                element={<div>Bình luận của tôi</div>}
+                element={<ReaderComments />}
               />
 
               <Route
                 path="/reader/topics"
                 element={<div>Diễn đàn của tôi</div>}
               />
-
             </Route>
-
           </Route>
         </Route>
 
@@ -192,7 +231,6 @@ const AppRoutes = () => {
           path="*"
           element={<div>404 - Không tìm thấy trang</div>}
         />
-
       </Routes>
     </BrowserRouter>
   );

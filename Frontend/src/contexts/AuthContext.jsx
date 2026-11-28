@@ -1,3 +1,4 @@
+
 import { createContext, useState, useEffect } from "react";
 import authService from "../services/auth.service";
 import storage from "../utils/storage";
@@ -9,7 +10,10 @@ export const AuthProvider = ({ children }) => {
   const [token, setToken] = useState(() => storage.getToken());
   const [loading, setLoading] = useState(true);
 
-  // Khởi tạo và xác thực trạng thái đăng nhập
+  // ==============================
+  // KHỞI TẠO VÀ XÁC THỰC ĐĂNG NHẬP
+  // ==============================
+
   useEffect(() => {
     const initializeAuth = async () => {
       const savedToken = storage.getToken();
@@ -51,7 +55,10 @@ export const AuthProvider = ({ children }) => {
     initializeAuth();
   }, []);
 
-  // Đăng nhập
+  // ==============================
+  // ĐĂNG NHẬP
+  // ==============================
+
   const login = async (credentials) => {
     const result = await authService.login(credentials);
 
@@ -68,7 +75,10 @@ export const AuthProvider = ({ children }) => {
     return result;
   };
 
-  // Đăng nhập Google
+  // ==============================
+  // ĐĂNG NHẬP GOOGLE
+  // ==============================
+
   const googleLoginCallback = async (googleToken) => {
     const result = await authService.getMe(googleToken);
 
@@ -85,12 +95,18 @@ export const AuthProvider = ({ children }) => {
     return result;
   };
 
-  // Đăng ký
+  // ==============================
+  // ĐĂNG KÝ
+  // ==============================
+
   const register = async (userData) => {
     return await authService.register(userData);
   };
 
-  // Đăng xuất
+  // ==============================
+  // ĐĂNG XUẤT
+  // ==============================
+
   const logout = async () => {
     try {
       if (token) {
@@ -103,11 +119,85 @@ export const AuthProvider = ({ children }) => {
     }
   };
 
-  // Cập nhật thông tin người dùng
+  // ==============================
+  // CẬP NHẬT THÔNG TIN USER
+  // ==============================
+
   const updateUser = (userData) => {
     storage.setUser(userData);
     setUser(userData);
   };
+
+  // ==============================
+  // ĐỒNG BỘ USER TỪ BACKEND
+  // ==============================
+
+  const refreshUser = async () => {
+    if (!token) {
+      return null;
+    }
+
+    try {
+      const result = await authService.getMe(token);
+
+      if (result.success && result.data) {
+        storage.setUser(result.data);
+        setUser(result.data);
+
+        return result.data;
+      }
+
+      return null;
+    } catch (error) {
+      console.error(
+        "Không thể đồng bộ thông tin người dùng:",
+        error
+      );
+
+      return null;
+    }
+  };
+
+  // ==============================
+  // TỰ ĐỘNG ĐỒNG BỘ MỖI 30 GIÂY
+  // ==============================
+
+  useEffect(() => {
+    if (!token || !user) {
+      return;
+    }
+
+    let isMounted = true;
+
+    const syncUser = async () => {
+      try {
+        const result = await authService.getMe(token);
+
+        if (isMounted && result.success && result.data) {
+          storage.setUser(result.data);
+          setUser(result.data);
+        }
+      } catch (error) {
+        // Không tự động đăng xuất khi xảy ra lỗi mạng tạm thời
+        console.error(
+          "Không thể đồng bộ thông tin tài khoản:",
+          error
+        );
+      }
+    };
+
+    // Kiểm tra định kỳ mỗi 30 giây
+    const intervalId = setInterval(syncUser, 30000);
+
+    return () => {
+      isMounted = false;
+      clearInterval(intervalId);
+    };
+  }, [token, user]);
+
+  // ==============================
+  // CONTEXT VALUE
+  // ==============================
 
   const value = {
     user,
@@ -119,6 +209,7 @@ export const AuthProvider = ({ children }) => {
     register,
     logout,
     updateUser,
+    refreshUser,
   };
 
   return (
