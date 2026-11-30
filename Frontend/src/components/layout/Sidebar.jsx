@@ -11,7 +11,6 @@ import {
   FlagOutlined,
   HistoryOutlined,
   MessageOutlined,
-  ReadOutlined,
   ProfileOutlined,
 } from "@ant-design/icons";
 
@@ -103,6 +102,11 @@ const Sidebar = () => {
         key: "/publisher/reports",
         icon: <FlagOutlined />,
         label: "Báo cáo (giới hạn)",
+      },
+      {
+        key: "/reader/publisher-application",
+        icon: <HistoryOutlined />,
+        label: "Lịch sử đăng ký Publisher",
       },
     ],
 

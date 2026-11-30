@@ -1,5 +1,5 @@
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   Alert,
   Button,
@@ -13,10 +13,9 @@ import {
   Tag,
   Typography,
   message,
-  Divider,
+  Divider
 } from "antd";
 
-import { useNavigate } from "react-router-dom";
 import useAuth from "../../hooks/useAuth";
 
 import {
@@ -44,11 +43,27 @@ const statusConfig = {
 
 const formatDate = (date) => {
   if (!date) return "—";
-  return new Date(date).toLocaleString("vi-VN");
+
+  const parsedDate = new Date(date);
+
+  if (Number.isNaN(parsedDate.getTime())) {
+    return "—";
+  }
+
+  return parsedDate.toLocaleString("vi-VN");
 };
 
+// ======================================
+// COMPONENT
+// ======================================
+
 const PublisherApplication = () => {
-  const { user, loading: authLoading } = useAuth();
+  const {
+  user,
+  token,
+  loading: authLoading,
+  refreshUser,
+} = useAuth();
 
   const [form] = Form.useForm();
 
@@ -57,13 +72,11 @@ const PublisherApplication = () => {
   const [submitting, setSubmitting] = useState(false);
   const [detailApplication, setDetailApplication] = useState(null);
 
-  const navigate = useNavigate();
-
   // ======================================
   // LẤY LỊCH SỬ ĐƠN ĐĂNG KÝ
   // ======================================
 
-  const fetchApplications = async () => {
+  const fetchApplications = useCallback(async () => {
     setLoading(true);
 
     try {
@@ -73,6 +86,7 @@ const PublisherApplication = () => {
         message.error(
           result.message || "Không thể tải lịch sử đăng ký"
         );
+
         return;
       }
 
@@ -82,28 +96,38 @@ const PublisherApplication = () => {
 
       const sortedData = [...data].sort(
         (a, b) =>
-          new Date(b.createdAt) - new Date(a.createdAt)
+          new Date(b.createdAt).getTime() -
+          new Date(a.createdAt).getTime()
       );
 
       setApplications(sortedData);
+
+      return sortedData;
     } catch (error) {
       message.error(
         error.response?.data?.message ||
           "Lỗi khi tải lịch sử đăng ký"
       );
+
+      return null;
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
-    if (!authLoading && user) {
+    if (authLoading) return;
+
+    if (user) {
       fetchApplications();
+    } else {
+      setApplications([]);
+      setLoading(false);
     }
-  }, [authLoading, user]);
+  }, [authLoading, user, fetchApplications]);
 
   // ======================================
-  // XÁC ĐỊNH ĐƠN ĐANG CHỜ DUYỆT
+  // XÁC ĐỊNH TRẠNG THÁI ĐƠN
   // ======================================
 
   const pendingApplication = applications.find(
@@ -115,10 +139,31 @@ const PublisherApplication = () => {
   );
 
   // ======================================
+  // HIỂN THỊ TRẠNG THÁI
+  // ======================================
+
+  const getStatusTag = (status) => {
+    const config = statusConfig[status] || {
+      color: "default",
+      label: "Không xác định",
+    };
+
+    return <Tag color={config.color}>{config.label}</Tag>;
+  };
+
+  // ======================================
   // GỬI ĐƠN ĐĂNG KÝ
   // ======================================
 
   const handleSubmit = async (values) => {
+    if (pendingApplication || approvedApplication) {
+      message.warning(
+        "Bạn không thể gửi thêm đơn đăng ký Publisher"
+      );
+
+      return;
+    }
+
     setSubmitting(true);
 
     try {
@@ -129,17 +174,19 @@ const PublisherApplication = () => {
         reason: values.reason.trim(),
       });
 
-      if (result.success) {
-        message.success("Gửi đơn đăng ký thành công");
-
-        form.resetFields();
-
-        await fetchApplications();
-      } else {
+      if (!result.success) {
         message.error(
           result.message || "Không thể gửi đơn đăng ký"
         );
+
+        return;
       }
+
+      message.success("Gửi đơn đăng ký thành công");
+
+      form.resetFields();
+
+      await fetchApplications();
     } catch (error) {
       message.error(
         error.response?.data?.message ||
@@ -176,18 +223,12 @@ const PublisherApplication = () => {
       title: "Trạng thái",
       dataIndex: "status",
       key: "status",
-      render: (status) => {
-        const config = statusConfig[status] || {
-          color: "default",
-          label: "Không xác định",
-        };
-
-        return <Tag color={config.color}>{config.label}</Tag>;
-      },
+      render: getStatusTag,
     },
     {
       title: "Thao tác",
       key: "action",
+      width: 100,
       render: (_, record) => (
         <Button
           type="link"
@@ -199,6 +240,10 @@ const PublisherApplication = () => {
     },
   ];
 
+  // ======================================
+  // LOADING
+  // ======================================
+
   if (authLoading || loading) {
     return (
       <div style={{ textAlign: "center", padding: 50 }}>
@@ -207,40 +252,71 @@ const PublisherApplication = () => {
     );
   }
 
-  if (approvedApplication) {
+  // ======================================
+  // KIỂM TRA ĐĂNG NHẬP
+  // ======================================
+
+  if (!user) {
     return (
-      <Card>
-        <Alert
-          type="success"
-          showIcon
-          message="Bạn đã trở thành Publisher"
-          description="Đơn đăng ký của bạn đã được phê duyệt. Bạn có thể sử dụng các chức năng dành cho Nhà xuất bản."
-        />
-
-        <Divider />
-
-        <Descriptions bordered column={1}>
-          <Descriptions.Item label="Tên nhà xuất bản">
-            {approvedApplication.publisherName}
-          </Descriptions.Item>
-          <Descriptions.Item label="Ngày phê duyệt">
-            {formatDate(approvedApplication.reviewedAt)}
-          </Descriptions.Item>
-        </Descriptions>
-      </Card>
+      <Alert
+        type="warning"
+        showIcon
+        message="Vui lòng đăng nhập"
+        description="Bạn cần đăng nhập để sử dụng chức năng đăng ký Publisher."
+      />
     );
   }
 
+  // ======================================
+  // GIAO DIỆN CHÍNH
+  // ======================================
+
   return (
     <div>
-      <Title level={3}>Đăng ký trở thành Nhà xuất bản</Title>
+      <Title level={3}>
+        Đăng ký trở thành Nhà xuất bản
+      </Title>
 
       <Paragraph type="secondary">
-        Đăng ký tài khoản Nhà xuất bản để có thể quản lý và phát
-        hành sách trên Book Nest.
+        Đăng ký tài khoản Nhà xuất bản để có thể quản lý và
+        phát hành sách trên Book Nest.
       </Paragraph>
 
-      {/* THÔNG BÁO ĐƠN ĐANG CHỜ */}
+      {/* ======================================
+          THÔNG BÁO ĐÃ ĐƯỢC DUYỆT
+      ====================================== */}
+
+      {approvedApplication && (
+        <Card style={{ marginBottom: 20 }}>
+          <Alert
+            type="success"
+            showIcon
+            message="Bạn đã trở thành Publisher"
+            description="Đơn đăng ký của bạn đã được phê duyệt. Bạn có thể sử dụng các chức năng dành cho Nhà xuất bản."
+          />
+
+          <Divider />
+
+          <Descriptions bordered column={1}>
+            <Descriptions.Item label="Tên nhà xuất bản">
+              {approvedApplication.publisherId?.name ||
+                approvedApplication.publisherName}
+            </Descriptions.Item>
+
+            <Descriptions.Item label="Ngày phê duyệt">
+              {formatDate(approvedApplication.reviewedAt)}
+            </Descriptions.Item>
+
+            <Descriptions.Item label="Trạng thái">
+              {getStatusTag(approvedApplication.status)}
+            </Descriptions.Item>
+          </Descriptions>
+        </Card>
+      )}
+
+      {/* ======================================
+          THÔNG BÁO ĐƠN ĐANG CHỜ
+      ====================================== */}
 
       {pendingApplication && (
         <Alert
@@ -269,9 +345,11 @@ const PublisherApplication = () => {
         />
       )}
 
-      {/* FORM ĐĂNG KÝ */}
+      {/* ======================================
+          FORM ĐĂNG KÝ
+      ====================================== */}
 
-      {!pendingApplication && (
+      {!pendingApplication && !approvedApplication && (
         <Card title="Thông tin đăng ký">
           <Form
             form={form}
@@ -280,14 +358,14 @@ const PublisherApplication = () => {
           >
             <Form.Item label="Họ và tên">
               <Input
-                value={user?.fullName || ""}
+                value={user.fullName || ""}
                 readOnly
               />
             </Form.Item>
 
             <Form.Item label="Email">
               <Input
-                value={user?.email || ""}
+                value={user.email || ""}
                 readOnly
               />
             </Form.Item>
@@ -327,7 +405,10 @@ const PublisherApplication = () => {
                 },
               ]}
             >
-              <Input placeholder="Nhập tên nhà xuất bản" />
+              <Input
+                maxLength={150}
+                placeholder="Nhập tên nhà xuất bản"
+              />
             </Form.Item>
 
             <Form.Item
@@ -380,6 +461,7 @@ const PublisherApplication = () => {
               type="primary"
               htmlType="submit"
               loading={submitting}
+              disabled={submitting}
             >
               Gửi đơn đăng ký
             </Button>
@@ -387,7 +469,9 @@ const PublisherApplication = () => {
         </Card>
       )}
 
-      {/* LỊCH SỬ ĐĂNG KÝ */}
+      {/* ======================================
+          LỊCH SỬ ĐĂNG KÝ
+      ====================================== */}
 
       <Card
         title="Lịch sử đăng ký Publisher"
@@ -397,15 +481,21 @@ const PublisherApplication = () => {
           rowKey="_id"
           columns={columns}
           dataSource={applications}
+          locale={{
+            emptyText: "Bạn chưa có đơn đăng ký nào",
+          }}
           pagination={{
             pageSize: 5,
             showSizeChanger: false,
+            showTotal: (total) => `Tổng cộng ${total} đơn`,
           }}
           scroll={{ x: 700 }}
         />
       </Card>
 
-      {/* CHI TIẾT ĐƠN */}
+      {/* ======================================
+          CHI TIẾT ĐƠN
+      ====================================== */}
 
       <Modal
         title="Chi tiết đơn đăng ký"
@@ -424,27 +514,27 @@ const PublisherApplication = () => {
         {detailApplication && (
           <Descriptions bordered column={1}>
             <Descriptions.Item label="Họ và tên">
-              {detailApplication.fullName}
+              {detailApplication.fullName || "—"}
             </Descriptions.Item>
 
             <Descriptions.Item label="Email">
-              {detailApplication.email}
+              {detailApplication.email || "—"}
             </Descriptions.Item>
 
             <Descriptions.Item label="Tên nhà xuất bản">
-              {detailApplication.publisherName}
+              {detailApplication.publisherName || "—"}
             </Descriptions.Item>
 
             <Descriptions.Item label="Số điện thoại">
-              {detailApplication.phone}
+              {detailApplication.phone || "—"}
             </Descriptions.Item>
 
             <Descriptions.Item label="Địa chỉ">
-              {detailApplication.address}
+              {detailApplication.address || "—"}
             </Descriptions.Item>
 
             <Descriptions.Item label="Lý do đăng ký">
-              {detailApplication.reason}
+              {detailApplication.reason || "—"}
             </Descriptions.Item>
 
             <Descriptions.Item label="Trạng thái">
@@ -459,9 +549,23 @@ const PublisherApplication = () => {
               {formatDate(detailApplication.reviewedAt)}
             </Descriptions.Item>
 
+            {detailApplication.reviewedBy && (
+              <Descriptions.Item label="Người xử lý">
+                {detailApplication.reviewedBy.fullName || "—"}
+              </Descriptions.Item>
+            )}
+
             {detailApplication.rejectionReason && (
               <Descriptions.Item label="Lý do từ chối">
-                {detailApplication.rejectionReason}
+                <Text type="danger">
+                  {detailApplication.rejectionReason}
+                </Text>
+              </Descriptions.Item>
+            )}
+
+            {detailApplication.publisherId && (
+              <Descriptions.Item label="Nhà xuất bản được tạo">
+                {detailApplication.publisherId.name || "—"}
               </Descriptions.Item>
             )}
           </Descriptions>

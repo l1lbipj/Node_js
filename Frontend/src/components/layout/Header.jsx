@@ -19,7 +19,6 @@ import {
   UserOutlined,
   LogoutOutlined,
   DownOutlined,
-  TeamOutlined,
 } from "@ant-design/icons";
 
 import {
@@ -50,6 +49,18 @@ const Header = () => {
   const [suggestions, setSuggestions] = useState([]);
   const [loadingBooks, setLoadingBooks] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+
+  // ==============================
+  // VAI TRÒ NGƯỜI DÙNG
+  // ==============================
+
+  const roleLabels = {
+    admin: "Quản trị viên",
+    publisher: "Nhà xuất bản",
+    reader: "Độc giả",
+  };
+
+  const currentRole = roleLabels[user?.role] || "Người dùng";
 
   // ==============================
   // MENU ĐIỀU HƯỚNG
@@ -88,6 +99,11 @@ const Header = () => {
   const closeMenu = () => {
     setMenuOpen(false);
   };
+
+  // Đóng menu mobile khi chuyển trang
+  useEffect(() => {
+    closeMenu();
+  }, [location.pathname]);
 
   // ==============================
   // LẤY TOÀN BỘ DANH SÁCH SÁCH
@@ -490,7 +506,7 @@ const Header = () => {
                           lineHeight: 1.4,
                         }}
                       >
-                        {user?.role || ""}
+                        {currentRole}
                       </Text>
                     </div>
 
@@ -565,6 +581,23 @@ const Header = () => {
                 }}
               >
                 <NotificationBell />
+              </div>
+
+              <div
+                style={{
+                  textAlign: "center",
+                  padding: "8px 0",
+                }}
+              >
+                <Text strong>
+                  {user?.fullName || "Người dùng"}
+                </Text>
+
+                <br />
+
+                <Text type="secondary">
+                  {currentRole}
+                </Text>
               </div>
 
               <Button

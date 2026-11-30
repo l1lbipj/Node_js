@@ -24,7 +24,10 @@ const HeaderAdmin = () => {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
 
-  // Đăng xuất
+  // ==============================
+  // ĐĂNG XUẤT
+  // ==============================
+
   const handleLogout = async () => {
     try {
       await logout();
@@ -35,16 +38,24 @@ const HeaderAdmin = () => {
     }
   };
 
-  // Menu tài khoản Admin
+  // ==============================
+  // MENU TÀI KHOẢN ADMIN
+  // ==============================
+
   const menuItems = [
-  {
-    key: "logout",
-    icon: <LogoutOutlined />,
-    label: "Đăng xuất",
-    danger: true,
-    onClick: handleLogout,
-  },
-];
+    {
+      key: "logout",
+      icon: <LogoutOutlined />,
+      label: "Đăng xuất",
+      danger: true,
+      onClick: handleLogout,
+    },
+  ];
+
+  // ==============================
+  // GIAO DIỆN
+  // ==============================
+
   return (
     <AntHeader
       style={{
@@ -61,7 +72,8 @@ const HeaderAdmin = () => {
         width: "100%",
       }}
     >
-      {/* Logo và tên hệ thống */}
+      {/* LOGO VÀ TÊN HỆ THỐNG */}
+
       <div
         style={{
           display: "flex",
@@ -94,7 +106,8 @@ const HeaderAdmin = () => {
         </Text>
       </div>
 
-      {/* Thông tin tài khoản */}
+      {/* THÔNG TIN TÀI KHOẢN */}
+
       <Dropdown
         menu={{ items: menuItems }}
         placement="bottomRight"
@@ -102,6 +115,7 @@ const HeaderAdmin = () => {
       >
         <Button
           type="text"
+          aria-label="Menu tài khoản quản trị viên"
           style={{
             height: 48,
             padding: "0 10px",
@@ -111,7 +125,7 @@ const HeaderAdmin = () => {
           <Space size={10}>
             <Avatar
               size={36}
-              src={user?.avatar}
+              src={user?.avatar || undefined}
               icon={<UserOutlined />}
             />
 

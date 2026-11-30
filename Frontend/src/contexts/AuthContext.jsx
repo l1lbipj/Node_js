@@ -1,5 +1,11 @@
 
-import { createContext, useState, useEffect } from "react";
+import {
+  createContext,
+  useState,
+  useEffect,
+  useCallback,
+} from "react";
+
 import authService from "../services/auth.service";
 import storage from "../utils/storage";
 
@@ -11,49 +17,87 @@ export const AuthProvider = ({ children }) => {
   const [loading, setLoading] = useState(true);
 
   // ==============================
+  // XÓA THÔNG TIN ĐĂNG NHẬP
+  // ==============================
+
+  const clearAuth = useCallback(() => {
+    storage.clearAuth();
+    setToken(null);
+    setUser(null);
+  }, []);
+
+  // ==============================
+  // CẬP NHẬT THÔNG TIN USER
+  // ==============================
+
+  const updateUser = useCallback((userData) => {
+    if (!userData) return;
+
+    storage.setUser(userData);
+    setUser(userData);
+  }, []);
+
+  // ==============================
   // KHỞI TẠO VÀ XÁC THỰC ĐĂNG NHẬP
   // ==============================
 
   useEffect(() => {
+    let isMounted = true;
+
     const initializeAuth = async () => {
       const savedToken = storage.getToken();
       const savedUser = storage.getUser();
 
       if (!savedToken || !savedUser) {
         storage.clearAuth();
-        setToken(null);
-        setUser(null);
-        setLoading(false);
+
+        if (isMounted) {
+          setToken(null);
+          setUser(null);
+          setLoading(false);
+        }
+
         return;
       }
 
       try {
-        // Kiểm tra token với Backend
         const result = await authService.getMe(savedToken);
 
+        if (!isMounted) return;
+
         if (result.success && result.data) {
-          // Cập nhật thông tin user mới nhất
           storage.setUser(result.data);
+
           setUser(result.data);
           setToken(savedToken);
         } else {
-          // Token không hợp lệ
-          storage.clearAuth();
-          setToken(null);
-          setUser(null);
+          clearAuth();
         }
       } catch (error) {
-        // Token hết hạn hoặc không xác thực được
-        storage.clearAuth();
-        setToken(null);
-        setUser(null);
+        if (!isMounted) return;
+
+        const status = error.response?.status;
+
+        if (status === 401 || status === 403) {
+          clearAuth();
+        } else {
+          // Giữ phiên đăng nhập khi lỗi mạng tạm thời
+          setUser(savedUser);
+          setToken(savedToken);
+        }
       } finally {
-        setLoading(false);
+        if (isMounted) {
+          setLoading(false);
+        }
       }
     };
 
     initializeAuth();
-  }, []);
+
+    return () => {
+      isMounted = false;
+    };
+  }, [clearAuth]);
 
   // ==============================
   // ĐĂNG NHẬP
@@ -62,14 +106,17 @@ export const AuthProvider = ({ children }) => {
   const login = async (credentials) => {
     const result = await authService.login(credentials);
 
-    if (result.success) {
-      const { user, token } = result.data;
+    if (result.success && result.data) {
+      const {
+        user: userData,
+        token: accessToken,
+      } = result.data;
 
-      storage.setToken(token);
-      storage.setUser(user);
+      storage.setToken(accessToken);
+      storage.setUser(userData);
 
-      setToken(token);
-      setUser(user);
+      setToken(accessToken);
+      setUser(userData);
     }
 
     return result;
@@ -82,7 +129,7 @@ export const AuthProvider = ({ children }) => {
   const googleLoginCallback = async (googleToken) => {
     const result = await authService.getMe(googleToken);
 
-    if (result.success) {
+    if (result.success && result.data) {
       const userData = result.data;
 
       storage.setToken(googleToken);
@@ -108,62 +155,65 @@ export const AuthProvider = ({ children }) => {
   // ==============================
 
   const logout = async () => {
+    const currentToken = storage.getToken();
+
     try {
-      if (token) {
-        await authService.logout(token);
+      if (currentToken) {
+        await authService.logout(currentToken);
       }
     } finally {
-      storage.clearAuth();
-      setToken(null);
-      setUser(null);
+      clearAuth();
     }
-  };
-
-  // ==============================
-  // CẬP NHẬT THÔNG TIN USER
-  // ==============================
-
-  const updateUser = (userData) => {
-    storage.setUser(userData);
-    setUser(userData);
   };
 
   // ==============================
   // ĐỒNG BỘ USER TỪ BACKEND
   // ==============================
 
-  const refreshUser = async () => {
-    if (!token) {
+  const refreshUser = useCallback(async () => {
+    const currentToken = storage.getToken();
+
+    if (!currentToken) {
+      clearAuth();
       return null;
     }
 
     try {
-      const result = await authService.getMe(token);
+      const result = await authService.getMe(currentToken);
 
       if (result.success && result.data) {
         storage.setUser(result.data);
+        storage.setToken(currentToken);
+
         setUser(result.data);
+        setToken(currentToken);
 
         return result.data;
       }
 
       return null;
     } catch (error) {
-      console.error(
-        "Không thể đồng bộ thông tin người dùng:",
-        error
-      );
+      const status = error.response?.status;
+
+      if (status === 401 || status === 403) {
+        clearAuth();
+      } else {
+        console.error(
+          "Không thể đồng bộ thông tin người dùng:",
+          error
+        );
+      }
 
       return null;
     }
-  };
+  }, [clearAuth]);
 
   // ==============================
   // TỰ ĐỘNG ĐỒNG BỘ MỖI 30 GIÂY
   // ==============================
 
   useEffect(() => {
-    if (!token || !user) {
+    if (!token) {
       return;
     }
 
@@ -178,22 +228,28 @@ export const AuthProvider = ({ children }) => {
           setUser(result.data);
         }
       } catch (error) {
-        // Không tự động đăng xuất khi xảy ra lỗi mạng tạm thời
-        console.error(
-          "Không thể đồng bộ thông tin tài khoản:",
-          error
-        );
+        if (!isMounted) return;
+
+        const status = error.response?.status;
+
+        if (status === 401 || status === 403) {
+          clearAuth();
+        } else {
+          console.error(
+            "Không thể đồng bộ thông tin tài khoản:",
+            error
+          );
+        }
       }
     };
 
-    // Kiểm tra định kỳ mỗi 30 giây
     const intervalId = setInterval(syncUser, 30000);
 
     return () => {
       isMounted = false;
       clearInterval(intervalId);
     };
-  }, [token, user]);
+  }, [token, clearAuth]);
 
   // ==============================
   // CONTEXT VALUE

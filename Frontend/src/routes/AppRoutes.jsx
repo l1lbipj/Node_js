@@ -104,6 +104,22 @@ const AppRoutes = () => {
             />
 
             {/* ==============================
+                PUBLISHER APPLICATION
+                READER & PUBLISHER
+            ============================== */}
+
+            <Route
+              element={
+                <RoleRoute allowedRoles={["reader", "publisher"]} />
+              }
+            >
+              <Route
+                path="/reader/publisher-application"
+                element={<PublisherApplication />}
+              />
+            </Route>
+
+            {/* ==============================
                 ADMIN
             ============================== */}
 
@@ -171,12 +187,16 @@ const AppRoutes = () => {
 
               <Route
                 path="/publisher/comments"
-                element={<PublisherRestrictedManagement type="comments" />}
+                element={
+                  <PublisherRestrictedManagement type="comments" />
+                }
               />
 
               <Route
                 path="/publisher/reports"
-                element={<PublisherRestrictedManagement type="reports" />}
+                element={
+                  <PublisherRestrictedManagement type="reports" />
+                }
               />
             </Route>
 
@@ -201,13 +221,8 @@ const AppRoutes = () => {
               />
 
               <Route
-                path="/reader/publisher-application"
-                element={<PublisherApplication />}
-              />
-
-              <Route
-                 path="/reader/reviews"
-                 element={<ReaderReviews />}
+                path="/reader/reviews"
+                element={<ReaderReviews />}
               />
 
               <Route

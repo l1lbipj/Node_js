@@ -2,6 +2,7 @@
 import api from "./api";
 
 const authService = {
+
   register: async (userData) => {
     const response = await api.post("/auth/register", userData);
     return response.data;
@@ -14,19 +15,26 @@ const authService = {
 
   getMe: async (token) => {
     const response = await api.get("/auth/me", {
-      headers: {
-        Authorization: `Bearer ${token}`,
-      },
+      headers: token
+        ? { Authorization: `Bearer ${token}` }
+        : {},
     });
+
     return response.data;
   },
 
+
   logout: async (token) => {
-    const response = await api.post("/auth/logout", null, {
-      headers: {
-        Authorization: `Bearer ${token}`,
-      },
-    });
+    const response = await api.post(
+      "/auth/logout",
+      null,
+      {
+        headers: token
+          ? { Authorization: `Bearer ${token}` }
+          : {},
+      }
+    );
+
     return response.data;
   },
 
