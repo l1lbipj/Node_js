@@ -584,13 +584,18 @@ const PublisherManagement = () => {
   // ========================================
 
   useEffect(() => {
-    if (!token) return;
+    if (!token) return undefined;
 
-    fetchPublishers(1, 10, "");
-    fetchPublisherUsers();
+    const timer = window.setTimeout(() => {
+      fetchPublishers(1, 10, "");
+      fetchPublisherUsers();
 
-    fetchApplications(1, 10, "", "all");
-    fetchPendingApplicationCount();
+      fetchApplications(1, 10, "", "all");
+      fetchPendingApplicationCount();
+    }, 0);
+
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token]);
 
   // Làm mới toàn bộ dữ liệu

@@ -60,7 +60,6 @@ const formatDate = (date) => {
 const PublisherApplication = () => {
   const {
   user,
-  token,
   loading: authLoading,
   refreshUser,
 } = useAuth();
@@ -116,15 +115,21 @@ const PublisherApplication = () => {
   }, []);
 
   useEffect(() => {
-    if (authLoading) return;
+    if (authLoading) return undefined;
 
-    if (user) {
-      fetchApplications();
-    } else {
-      setApplications([]);
-      setLoading(false);
-    }
-  }, [authLoading, user, fetchApplications]);
+    const timer = window.setTimeout(() => {
+      if (user) {
+        refreshUser();
+        fetchApplications();
+      } else {
+        setApplications([]);
+        setLoading(false);
+      }
+    }, 0);
+
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authLoading, Boolean(user), fetchApplications]);
 
   // ======================================
   // XÁC ĐỊNH TRẠNG THÁI ĐƠN

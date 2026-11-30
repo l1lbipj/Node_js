@@ -1,4 +1,3 @@
-
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import dayjs from "dayjs";
@@ -25,6 +24,7 @@ import {
   CalendarOutlined,
   DeleteOutlined,
   EditOutlined,
+  FlagOutlined,
   ReloadOutlined,
   SendOutlined,
   UserOutlined,
@@ -67,6 +67,7 @@ const ForumTopicDetail = () => {
     isAuthenticated,
   } = useAuth();
 
+  const currentUserId = user?.id || user?._id;
   const isAdmin = user?.role === "admin";
 
   const [topic, setTopic] = useState(null);
@@ -74,7 +75,6 @@ const ForumTopicDetail = () => {
 
   const [loading, setLoading] = useState(true);
   const [commentsLoading, setCommentsLoading] = useState(false);
-  const [accessDenied, setAccessDenied] = useState(false);
 
   const [commentContent, setCommentContent] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -87,24 +87,26 @@ const ForumTopicDetail = () => {
   const [editContent, setEditContent] = useState("");
   const [editSubmitting, setEditSubmitting] = useState(false);
 
+  const [reportingComment, setReportingComment] = useState(null);
+  const [reportReason, setReportReason] = useState("");
+  const [reportSubmitting, setReportSubmitting] = useState(false);
+
   // ========================================
   // LẤY CHI TIẾT CHỦ ĐỀ
-  // CHỈ ADMIN ĐƯỢC BACKEND HỖ TRỢ
   // ========================================
 
   const fetchTopicDetail = useCallback(async () => {
-    if (!token || !id || !isAdmin) {
+    if (!token || !id) {
       setLoading(false);
       return;
     }
 
     try {
       setLoading(true);
-      setAccessDenied(false);
 
       const response = await forumTopicService.getForumTopicById(
         token,
-        id
+        id,
       );
 
       const topicData =
@@ -124,14 +126,12 @@ const ForumTopicDetail = () => {
 
       const status = error.response?.status;
 
-      if (status === 403) {
-        setAccessDenied(true);
-      } else if (status === 401) {
+      if (status === 401) {
         message.error("Phiên đăng nhập đã hết hạn.");
       } else {
         message.error(
           error.response?.data?.message ||
-            "Không thể tải chi tiết chủ đề."
+            "Không thể tải chi tiết chủ đề.",
         );
       }
 
@@ -139,7 +139,7 @@ const ForumTopicDetail = () => {
     } finally {
       setLoading(false);
     }
-  }, [token, id, isAdmin]);
+  }, [token, id]);
 
   // ========================================
   // LẤY BÌNH LUẬN
@@ -154,7 +154,7 @@ const ForumTopicDetail = () => {
       const response = await commentService.getCommentsByTarget(
         token,
         "ForumTopic",
-        id
+        id,
       );
 
       const commentData = response?.data?.comments || [];
@@ -165,7 +165,7 @@ const ForumTopicDetail = () => {
 
       message.error(
         error.response?.data?.message ||
-          "Không thể tải danh sách bình luận."
+          "Không thể tải danh sách bình luận.",
       );
     } finally {
       setCommentsLoading(false);
@@ -173,32 +173,28 @@ const ForumTopicDetail = () => {
   }, [token, id, topic]);
 
   useEffect(() => {
-    if (authLoading) return;
+    if (authLoading) return undefined;
 
-    if (!isAuthenticated) {
-      setLoading(false);
-      return;
-    }
+    const timer = window.setTimeout(() => {
+      if (!isAuthenticated) {
+        setLoading(false);
+        return;
+      }
 
-    if (!isAdmin) {
-      setLoading(false);
-      setTopic(null);
-      setComments([]);
-      return;
-    }
+      fetchTopicDetail();
+    }, 0);
 
-    fetchTopicDetail();
-  }, [
-    authLoading,
-    isAuthenticated,
-    isAdmin,
-    fetchTopicDetail,
-  ]);
+    return () => window.clearTimeout(timer);
+  }, [authLoading, isAuthenticated, fetchTopicDetail]);
 
   useEffect(() => {
-    if (topic) {
+    if (!topic) return undefined;
+
+    const timer = window.setTimeout(() => {
       fetchComments();
-    }
+    }, 0);
+
+    return () => window.clearTimeout(timer);
   }, [topic, fetchComments]);
 
   // ========================================
@@ -209,7 +205,7 @@ const ForumTopicDetail = () => {
     if (!comment?.userId) return "";
 
     if (typeof comment.userId === "object") {
-      return String(comment.userId._id || "");
+      return String(comment.userId._id || comment.userId.id || "");
     }
 
     return String(comment.userId);
@@ -217,9 +213,25 @@ const ForumTopicDetail = () => {
 
   const isCommentOwner = (comment) => {
     return (
-      user &&
-      getUserId(comment) === String(user._id)
+      Boolean(currentUserId) &&
+      getUserId(comment) === String(currentUserId)
     );
+  };
+
+  // ========================================
+  // XÓA CHỦ ĐỀ
+  // ========================================
+
+  const handleDeleteTopic = async () => {
+    try {
+      await forumTopicService.deleteForumTopic(token, id);
+      message.success("Đã xóa chủ đề.");
+      navigate("/forum", { replace: true });
+    } catch (error) {
+      message.error(
+        error.response?.data?.message || "Không thể xóa chủ đề.",
+      );
+    }
   };
 
   // ========================================
@@ -235,9 +247,7 @@ const ForumTopicDetail = () => {
     }
 
     if (content.length > 2000) {
-      message.warning(
-        "Bình luận không được vượt quá 2000 ký tự."
-      );
+      message.warning("Bình luận không được vượt quá 2000 ký tự.");
       return;
     }
 
@@ -258,8 +268,7 @@ const ForumTopicDetail = () => {
       await fetchComments();
     } catch (error) {
       message.error(
-        error.response?.data?.message ||
-          "Không thể đăng bình luận."
+        error.response?.data?.message || "Không thể đăng bình luận.",
       );
     } finally {
       setSubmitting(false);
@@ -279,9 +288,7 @@ const ForumTopicDetail = () => {
     }
 
     if (content.length > 2000) {
-      message.warning(
-        "Nội dung không được vượt quá 2000 ký tự."
-      );
+      message.warning("Nội dung không được vượt quá 2000 ký tự.");
       return;
     }
 
@@ -303,8 +310,7 @@ const ForumTopicDetail = () => {
       await fetchComments();
     } catch (error) {
       message.error(
-        error.response?.data?.message ||
-          "Không thể gửi câu trả lời."
+        error.response?.data?.message || "Không thể gửi câu trả lời.",
       );
     } finally {
       setReplySubmitting(false);
@@ -312,7 +318,7 @@ const ForumTopicDetail = () => {
   };
 
   // ========================================
-  // MỞ MODAL CHỈNH SỬA
+  // CHỈNH SỬA BÌNH LUẬN
   // ========================================
 
   const handleOpenEdit = (comment) => {
@@ -321,26 +327,18 @@ const ForumTopicDetail = () => {
     setReplyingTo(null);
   };
 
-  // ========================================
-  // CẬP NHẬT BÌNH LUẬN
-  // ========================================
-
   const handleUpdateComment = async () => {
     if (!editingComment) return;
 
     const content = editContent.trim();
 
     if (!content) {
-      message.warning(
-        "Nội dung bình luận không được để trống."
-      );
+      message.warning("Nội dung bình luận không được để trống.");
       return;
     }
 
     if (content.length > 2000) {
-      message.warning(
-        "Nội dung không được vượt quá 2000 ký tự."
-      );
+      message.warning("Nội dung không được vượt quá 2000 ký tự.");
       return;
     }
 
@@ -350,7 +348,7 @@ const ForumTopicDetail = () => {
       await commentService.updateComment(
         token,
         editingComment._id,
-        { content }
+        { content },
       );
 
       message.success("Cập nhật bình luận thành công.");
@@ -361,8 +359,7 @@ const ForumTopicDetail = () => {
       await fetchComments();
     } catch (error) {
       message.error(
-        error.response?.data?.message ||
-          "Không thể cập nhật bình luận."
+        error.response?.data?.message || "Không thể cập nhật bình luận.",
       );
     } finally {
       setEditSubmitting(false);
@@ -378,15 +375,44 @@ const ForumTopicDetail = () => {
       await commentService.deleteComment(token, commentId);
 
       message.success(
-        "Đã xóa bình luận và toàn bộ phản hồi bên dưới."
+        "Đã xóa bình luận và toàn bộ phản hồi bên dưới.",
       );
 
       await fetchComments();
     } catch (error) {
       message.error(
-        error.response?.data?.message ||
-          "Không thể xóa bình luận."
+        error.response?.data?.message || "Không thể xóa bình luận.",
       );
+    }
+  };
+
+  // ========================================
+  // BÁO CÁO BÌNH LUẬN
+  // ========================================
+
+  const handleReportComment = async () => {
+    if (!reportingComment) return;
+
+    const reason = reportReason.trim();
+    if (!reason) {
+      message.warning("Vui lòng nhập lý do báo cáo.");
+      return;
+    }
+
+    try {
+      setReportSubmitting(true);
+      await commentService.createCommentReport(token, reportingComment._id, {
+        reason,
+      });
+      message.success("Đã gửi báo cáo bình luận.");
+      setReportingComment(null);
+      setReportReason("");
+    } catch (error) {
+      message.error(
+        error.response?.data?.message || "Không thể gửi báo cáo.",
+      );
+    } finally {
+      setReportSubmitting(false);
     }
   };
 
@@ -401,8 +427,8 @@ const ForumTopicDetail = () => {
         : {};
 
     const isOwner = isCommentOwner(comment);
-    const canEdit = isOwner || isAdmin;
-    const canDelete = isOwner;
+    const canEdit = isOwner;
+    const canDelete = isOwner || isAdmin;
 
     return (
       <div
@@ -440,9 +466,7 @@ const ForumTopicDetail = () => {
             <div>
               <Text type="secondary" style={{ fontSize: 12 }}>
                 {comment.createdAt
-                  ? dayjs(comment.createdAt).format(
-                      "DD/MM/YYYY HH:mm"
-                    )
+                  ? dayjs(comment.createdAt).format("DD/MM/YYYY HH:mm")
                   : ""}
               </Text>
 
@@ -473,9 +497,7 @@ const ForumTopicDetail = () => {
             icon={<SendOutlined />}
             onClick={() => {
               setReplyingTo(
-                replyingTo === comment._id
-                  ? null
-                  : comment._id
+                replyingTo === comment._id ? null : comment._id,
               );
 
               setReplyContent("");
@@ -503,9 +525,7 @@ const ForumTopicDetail = () => {
               description="Toàn bộ phản hồi bên dưới cũng sẽ bị xóa."
               okText="Xóa"
               cancelText="Hủy"
-              onConfirm={() =>
-                handleDeleteComment(comment._id)
-              }
+              onConfirm={() => handleDeleteComment(comment._id)}
             >
               <Button
                 type="link"
@@ -517,6 +537,20 @@ const ForumTopicDetail = () => {
               </Button>
             </Popconfirm>
           )}
+
+          {!isOwner && (
+            <Button
+              type="link"
+              size="small"
+              icon={<FlagOutlined />}
+              onClick={() => {
+                setReportingComment(comment);
+                setReportReason("");
+              }}
+            >
+              Báo cáo
+            </Button>
+          )}
         </Space>
 
         {/* FORM TRẢ LỜI */}
@@ -524,9 +558,7 @@ const ForumTopicDetail = () => {
           <div style={{ marginTop: 12 }}>
             <TextArea
               value={replyContent}
-              onChange={(e) =>
-                setReplyContent(e.target.value)
-              }
+              onChange={(e) => setReplyContent(e.target.value)}
               placeholder="Nhập nội dung trả lời..."
               rows={3}
               maxLength={2000}
@@ -560,17 +592,13 @@ const ForumTopicDetail = () => {
         {comment.replies?.length > 0 && (
           <div style={{ marginTop: 8 }}>
             {comment.replies.map((reply) =>
-              renderComment(reply, level + 1)
+              renderComment(reply, level + 1),
             )}
           </div>
         )}
       </div>
     );
   };
-
-  // ========================================
-  // KIỂM TRA ĐĂNG NHẬP
-  // ========================================
 
   if (authLoading || loading) {
     return (
@@ -582,10 +610,7 @@ const ForumTopicDetail = () => {
           minHeight: 300,
         }}
       >
-        <Spin
-          size="large"
-          tip="Đang tải chủ đề..."
-        />
+        <Spin size="large" tip="Đang tải chủ đề..." />
       </div>
     );
   }
@@ -611,54 +636,6 @@ const ForumTopicDetail = () => {
     );
   }
 
-  // ========================================
-  // GIỚI HẠN QUYỀN TRUY CẬP
-  // ========================================
-
-  if (!isAdmin || accessDenied) {
-    return (
-      <Card style={{ margin: 24 }}>
-        <Alert
-          type="warning"
-          showIcon
-          message={
-            accessDenied
-              ? "Backend từ chối quyền truy cập"
-              : "Chưa được cấp quyền xem chủ đề"
-          }
-          description={
-            accessDenied
-              ? "Backend hiện không cho phép tài khoản này xem chi tiết chủ đề."
-              : `Tài khoản ${user?.role || "hiện tại"} chưa được Backend cấp quyền xem chi tiết chủ đề diễn đàn. Hiện tại chỉ Admin được sử dụng API này.`
-          }
-        />
-
-        <Button
-          style={{ marginTop: 16 }}
-          icon={<ArrowLeftOutlined />}
-          onClick={() => navigate("/forum")}
-        >
-          Quay lại Forum
-        </Button>
-
-        {isAdmin && (
-          <Button
-            style={{ marginTop: 16, marginLeft: 8 }}
-            type="primary"
-            icon={<ReloadOutlined />}
-            onClick={fetchTopicDetail}
-          >
-            Thử lại
-          </Button>
-        )}
-      </Card>
-    );
-  }
-
-  // ========================================
-  // KHÔNG TÌM THẤY CHỦ ĐỀ
-  // ========================================
-
   if (!topic) {
     return (
       <Card>
@@ -667,9 +644,7 @@ const ForumTopicDetail = () => {
           align="center"
           style={{ width: "100%" }}
         >
-          <Title level={4}>
-            Không tìm thấy chủ đề
-          </Title>
+          <Title level={4}>Không tìm thấy chủ đề</Title>
 
           <Text type="secondary">
             Chủ đề không tồn tại hoặc đã bị xóa.
@@ -701,28 +676,50 @@ const ForumTopicDetail = () => {
       ? topic.userId
       : {};
 
+  const topicOwnerId = author?._id || author?.id || topic.userId;
+  const canDeleteTopic =
+    isAdmin || (Boolean(currentUserId) && String(topicOwnerId) === String(currentUserId));
+
   const category = categoryOptions[topic.category] || {
     label: topic.category || "Khác",
     color: "default",
   };
 
   const totalComments = comments.reduce(
-    (total, comment) =>
-      total + 1 + countReplies(comment),
-    0
+    (total, comment) => total + 1 + countReplies(comment),
+    0,
   );
 
   return (
     <div style={{ paddingBottom: 24 }}>
-      {/* NÚT QUAY LẠI */}
-      <Space style={{ marginBottom: 20 }}>
-        <Button
-          icon={<ArrowLeftOutlined />}
-          onClick={() => navigate("/forum")}
-        >
-          Quay lại Forum
-        </Button>
-      </Space>
+      {/* NÚT QUAY LẠI & XÓA */}
+      <Row justify="space-between" align="middle" style={{ marginBottom: 20 }}>
+        <Col>
+          <Button
+            icon={<ArrowLeftOutlined />}
+            onClick={() => navigate("/forum")}
+          >
+            Quay lại Forum
+          </Button>
+        </Col>
+
+        {canDeleteTopic && (
+          <Col>
+            <Popconfirm
+              title="Xóa chủ đề này?"
+              description="Toàn bộ bình luận trong chủ đề sẽ bị xóa."
+              okText="Xóa"
+              cancelText="Hủy"
+              okButtonProps={{ danger: true }}
+              onConfirm={handleDeleteTopic}
+            >
+              <Button danger icon={<DeleteOutlined />}>
+                Xóa chủ đề
+              </Button>
+            </Popconfirm>
+          </Col>
+        )}
+      </Row>
 
       {/* CHI TIẾT CHỦ ĐỀ */}
       <Card>
@@ -733,18 +730,14 @@ const ForumTopicDetail = () => {
         >
           <Row justify="space-between" align="middle">
             <Col>
-              <Tag color={category.color}>
-                {category.label}
-              </Tag>
+              <Tag color={category.color}>{category.label}</Tag>
             </Col>
 
             <Col>
               <Text type="secondary">
                 <CalendarOutlined />{" "}
                 {topic.createdAt
-                  ? dayjs(topic.createdAt).format(
-                      "DD/MM/YYYY HH:mm"
-                    )
+                  ? dayjs(topic.createdAt).format("DD/MM/YYYY HH:mm")
                   : "Không rõ thời gian"}
               </Text>
             </Col>
@@ -767,13 +760,8 @@ const ForumTopicDetail = () => {
 
             <Col>
               <Space direction="vertical" size={0}>
-                <Text strong>
-                  {author.fullName || "Người dùng"}
-                </Text>
-
-                <Text type="secondary">
-                  {author.role || "Thành viên"}
-                </Text>
+                <Text strong>{author.fullName || "Người dùng"}</Text>
+                <Text type="secondary">{author.role || "Thành viên"}</Text>
               </Space>
             </Col>
           </Row>
@@ -817,9 +805,7 @@ const ForumTopicDetail = () => {
 
           <TextArea
             value={commentContent}
-            onChange={(e) =>
-              setCommentContent(e.target.value)
-            }
+            onChange={(e) => setCommentContent(e.target.value)}
             placeholder="Chia sẻ suy nghĩ của bạn về chủ đề này..."
             rows={4}
             maxLength={2000}
@@ -852,9 +838,7 @@ const ForumTopicDetail = () => {
           </div>
         ) : (
           <div>
-            {comments.map((comment) =>
-              renderComment(comment)
-            )}
+            {comments.map((comment) => renderComment(comment))}
           </div>
         )}
       </Card>
@@ -875,9 +859,32 @@ const ForumTopicDetail = () => {
       >
         <TextArea
           value={editContent}
-          onChange={(e) =>
-            setEditContent(e.target.value)
-          }
+          onChange={(e) => setEditContent(e.target.value)}
+          rows={4}
+          maxLength={2000}
+          showCount
+        />
+      </Modal>
+
+      {/* MODAL BÁO CÁO BÌNH LUẬN */}
+      <Modal
+        title="Báo cáo bình luận"
+        open={Boolean(reportingComment)}
+        onCancel={() => {
+          setReportingComment(null);
+          setReportReason("");
+        }}
+        onOk={handleReportComment}
+        confirmLoading={reportSubmitting}
+        okText="Gửi báo cáo"
+        cancelText="Hủy"
+        okButtonProps={{ danger: true }}
+        destroyOnHidden
+      >
+        <TextArea
+          value={reportReason}
+          onChange={(e) => setReportReason(e.target.value)}
+          placeholder="Nhập lý do báo cáo vi phạm..."
           rows={4}
           maxLength={2000}
           showCount
@@ -895,9 +902,8 @@ const countReplies = (comment) => {
   if (!comment?.replies?.length) return 0;
 
   return comment.replies.reduce(
-    (total, reply) =>
-      total + 1 + countReplies(reply),
-    0
+    (total, reply) => total + 1 + countReplies(reply),
+    0,
   );
 };
 

@@ -103,7 +103,11 @@ const ReportManagement = () => {
   );
 
   useEffect(() => {
-    fetchReports(1, pagination.pageSize);
+    const timer = window.setTimeout(() => {
+      fetchReports(1, pagination.pageSize);
+    }, 0);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fetchReports]);
 
   const handleSearch = () => {

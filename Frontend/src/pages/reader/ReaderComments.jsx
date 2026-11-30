@@ -1,7 +1,6 @@
 
 import { useCallback, useEffect, useState } from "react";
 import {
-  Alert,
   Button,
   Card,
   Col,
@@ -30,6 +29,7 @@ import dayjs from "dayjs";
 import useAuth from "../../hooks/useAuth";
 import bookService from "../../services/bookService";
 import reviewService from "../../services/reviewService";
+import forumTopicService from "../../services/forumTopicService";
 import commentService from "../../services/commentService";
 
 const { Title, Text, Paragraph } = Typography;
@@ -43,14 +43,27 @@ const getUserId = (comment) => {
   const userId = comment?.userId;
 
   if (typeof userId === "object" && userId !== null) {
-    return userId._id?.toString();
+    return (userId._id || userId.id)?.toString();
   }
 
   return userId?.toString();
 };
 
+const flattenComments = (items, result = []) => {
+  items.forEach((item) => {
+    result.push(item);
+
+    if (Array.isArray(item.replies)) {
+      flattenComments(item.replies, result);
+    }
+  });
+
+  return result;
+};
+
 const ReaderComments = () => {
   const { user, token } = useAuth();
+  const currentUserId = user?._id || user?.id;
 
   const [comments, setComments] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -59,9 +72,9 @@ const ReaderComments = () => {
 
   const [form] = Form.useForm();
 
-  // Lấy danh sách bình luận trên các bài đánh giá sách
+  // Lấy danh sách bình luận trên đánh giá sách và chủ đề diễn đàn
   const fetchMyComments = useCallback(async () => {
-    if (!token || !user?._id) {
+    if (!token || !currentUserId) {
       setComments([]);
       return;
     }
@@ -69,44 +82,37 @@ const ReaderComments = () => {
     setLoading(true);
 
     try {
-      // Lấy danh sách sách
-      const booksResponse = await bookService.getAllBooks();
-      const booksData = getResponseData(booksResponse);
+      const [booksResponse, topicsResponse] = await Promise.all([
+        bookService.getAllBooks(),
+        forumTopicService
+          .getAllForumTopics(token, { page: 1, limit: 100 })
+          .catch(() => null),
+      ]);
 
+      const booksData = getResponseData(booksResponse);
       const books =
         booksData?.books ||
         (Array.isArray(booksData) ? booksData : []);
 
-      if (!Array.isArray(books)) {
-        throw new Error("Dữ liệu danh sách sách không hợp lệ.");
-      }
+      const topicsData = getResponseData(topicsResponse);
+      const topics = Array.isArray(topicsData?.forumTopics)
+        ? topicsData.forumTopics
+        : [];
 
       // Lấy đánh giá của từng sách
       const reviewResults = await Promise.all(
         books.map(async (book) => {
           const bookId = book?._id || book?.id;
-
-          if (!bookId) {
-            return [];
-          }
+          if (!bookId) return [];
 
           try {
             const response = await reviewService.getReviewsByBook(
               token,
               bookId
             );
-
             const data = getResponseData(response);
-
-            return Array.isArray(data?.reviews)
-              ? data.reviews
-              : [];
-          } catch (error) {
-            console.error(
-              `Không thể lấy đánh giá của sách ${bookId}:`,
-              error
-            );
-
+            return Array.isArray(data?.reviews) ? data.reviews : [];
+          } catch {
             return [];
           }
         })
@@ -115,68 +121,78 @@ const ReaderComments = () => {
       const allReviews = reviewResults.flat();
 
       // Lấy bình luận trên từng Review
-      const commentResults = await Promise.all(
-        allReviews.map(async (review) => {
-          const reviewId = review?._id || review?.id;
+      const reviewCommentPromises = allReviews.map(async (review) => {
+        const reviewId = review?._id || review?.id;
+        if (!reviewId) return [];
 
-          if (!reviewId) {
-            return [];
-          }
+        try {
+          const response = await commentService.getCommentsByTarget(
+            token,
+            "Review",
+            reviewId
+          );
+          const data = getResponseData(response);
+          const rootComments = Array.isArray(data?.comments)
+            ? data.comments
+            : [];
 
-          try {
-            const response = await commentService.getCommentsByTarget(
-              token,
-              "Review",
-              reviewId
-            );
+          return flattenComments(rootComments)
+            .filter(
+              (comment) =>
+                getUserId(comment) === String(currentUserId)
+            )
+            .map((comment) => ({
+              ...comment,
+              targetLabel: "Đánh giá sách",
+              targetTitle:
+                review?.bookId?.title ||
+                review?.bookTitle ||
+                "Sách không xác định",
+              reviewRating: review?.rating || 0,
+              isReply: Boolean(comment.parentCommentId),
+            }));
+        } catch {
+          return [];
+        }
+      });
 
-            const data = getResponseData(response);
+      // Lấy bình luận trên từng ForumTopic
+      const topicCommentPromises = topics.map(async (topic) => {
+        const topicId = topic?._id || topic?.id;
+        if (!topicId) return [];
 
-            const rootComments = Array.isArray(data?.comments)
-              ? data.comments
-              : [];
+        try {
+          const response = await commentService.getCommentsByTarget(
+            token,
+            "ForumTopic",
+            topicId
+          );
+          const data = getResponseData(response);
+          const rootComments = Array.isArray(data?.comments)
+            ? data.comments
+            : [];
 
-            // Làm phẳng cây bình luận để lấy cả Reply
-            const flattenComments = (items, result = []) => {
-              items.forEach((item) => {
-                result.push(item);
+          return flattenComments(rootComments)
+            .filter(
+              (comment) =>
+                getUserId(comment) === String(currentUserId)
+            )
+            .map((comment) => ({
+              ...comment,
+              targetLabel: "Diễn đàn",
+              targetTitle: topic?.title || "Chủ đề diễn đàn",
+              reviewRating: 0,
+              isReply: Boolean(comment.parentCommentId),
+            }));
+        } catch {
+          return [];
+        }
+      });
 
-                if (Array.isArray(item.replies)) {
-                  flattenComments(item.replies, result);
-                }
-              });
-
-              return result;
-            };
-
-            const flattenedComments =
-              flattenComments(rootComments);
-
-            return flattenedComments
-              .filter(
-                (comment) =>
-                  getUserId(comment) === user._id.toString()
-              )
-              .map((comment) => ({
-                ...comment,
-                reviewId,
-                bookTitle:
-                  review?.bookId?.title ||
-                  review?.bookTitle ||
-                  "Sách không xác định",
-                reviewRating: review?.rating || 0,
-                isReply: Boolean(comment.parentCommentId),
-              }));
-          } catch (error) {
-            console.error(
-              `Không thể lấy bình luận của Review ${reviewId}:`,
-              error
-            );
-
-            return [];
-          }
-        })
-      );
+      const commentResults = await Promise.all([
+        ...reviewCommentPromises,
+        ...topicCommentPromises,
+      ]);
 
       const myComments = commentResults
         .flat()
@@ -199,10 +215,13 @@ const ReaderComments = () => {
     } finally {
       setLoading(false);
     }
-  }, [token, user?._id]);
+  }, [token, currentUserId]);
 
   useEffect(() => {
-    fetchMyComments();
+    const timer = window.setTimeout(() => {
+      fetchMyComments();
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [fetchMyComments]);
 
   // Mở chỉnh sửa bình luận
@@ -317,15 +336,6 @@ const ReaderComments = () => {
         </Button>
       </Space>
 
-      {/* Thông báo giới hạn */}
-      <Alert
-        type="info"
-        showIcon
-        message="Phạm vi hiển thị bình luận"
-        description="Hiện tại hệ thống chỉ hiển thị bình luận trên các bài đánh giá sách (Review). Bình luận trong diễn đàn (ForumTopic) chưa thể tải do API danh sách chủ đề diễn đàn hiện chỉ dành cho Admin."
-        style={{ marginBottom: 24 }}
-      />
-
       {/* Thống kê */}
       <Row gutter={[16, 16]} style={{ marginBottom: 24 }}>
         <Col xs={24} sm={8}>
@@ -366,7 +376,7 @@ const ReaderComments = () => {
         ) : comments.length === 0 ? (
           <Empty
             image={Empty.PRESENTED_IMAGE_SIMPLE}
-            description="Bạn chưa có bình luận nào trên đánh giá sách."
+            description="Bạn chưa có bình luận nào."
           />
         ) : (
           <Row gutter={[16, 16]}>
@@ -382,7 +392,9 @@ const ReaderComments = () => {
                     style={{ width: "100%" }}
                   >
                     <Space wrap>
-                      <Tag color="blue">Đánh giá sách</Tag>
+                      <Tag color={comment.targetType === "ForumTopic" ? "purple" : "blue"}>
+                        {comment.targetLabel || "Đánh giá sách"}
+                      </Tag>
 
                       <Tag color={comment.isReply ? "purple" : "green"}>
                         {comment.isReply
@@ -398,15 +410,17 @@ const ReaderComments = () => {
                     </Space>
 
                     <Title level={5} style={{ margin: 0 }}>
-                      {comment.bookTitle}
+                      {comment.targetTitle || comment.bookTitle}
                     </Title>
 
-                    <Text type="secondary">
-                      Bình luận trên bài đánh giá{" "}
-                      {comment.reviewRating
-                        ? `(${comment.reviewRating}/5 sao)`
-                        : ""}
-                    </Text>
+                    {comment.targetType === "Review" && (
+                      <Text type="secondary">
+                        Bình luận trên bài đánh giá{" "}
+                        {comment.reviewRating
+                          ? `(${comment.reviewRating}/5 sao)`
+                          : ""}
+                      </Text>
+                    )}
 
                     <Paragraph
                       style={{

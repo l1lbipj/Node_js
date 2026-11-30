@@ -26,6 +26,7 @@ import ReaderDashboard from "../pages/reader/ReaderDashboard";
 import ReaderReviews from "../pages/reader/ReaderReviews";
 import ReaderComments from "../pages/reader/ReaderComments";
 import ReaderProfile from "../pages/reader/ReaderProfile";
+import ReaderTopics from "../pages/reader/ReaderTopics";
 import PublisherApplication from "../pages/reader/PublisherApplication";
 
 // ==============================
@@ -163,6 +164,11 @@ const AppRoutes = () => {
                 path="/admin/logs"
                 element={<LogManagement />}
               />
+
+              <Route
+                path="/admin/forum"
+                element={<ForumTopics />}
+              />
             </Route>
 
             {/* ==============================
@@ -212,7 +218,7 @@ const AppRoutes = () => {
 
               <Route
                 path="/reader/home"
-                element={<Home />}
+                element={<Home hideHeader />}
               />
 
               <Route
@@ -232,7 +238,7 @@ const AppRoutes = () => {
 
               <Route
                 path="/reader/topics"
-                element={<div>Diễn đàn của tôi</div>}
+                element={<ReaderTopics />}
               />
             </Route>
           </Route>

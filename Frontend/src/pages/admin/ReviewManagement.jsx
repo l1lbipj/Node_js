@@ -18,7 +18,6 @@ import {
   Spin,
   Statistic,
   Table,
-  Tag,
   Tooltip,
   Typography,
   message,
@@ -116,7 +115,11 @@ const ReviewManagement = () => {
   );
 
   useEffect(() => {
-    fetchReviews(1, pagination.pageSize);
+    const timer = window.setTimeout(() => {
+      fetchReviews(1, pagination.pageSize);
+    }, 0);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fetchReviews]);
 
   // Tìm kiếm

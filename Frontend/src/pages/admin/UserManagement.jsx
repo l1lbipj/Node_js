@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   Table,
   Card,
@@ -30,6 +30,7 @@ const { Title } = Typography;
 
 const UserManagement = () => {
   const { user, token } = useAuth();
+  const currentUserId = user?.id || user?._id;
 
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -58,7 +59,7 @@ const UserManagement = () => {
 
   // Lấy danh sách User
   
-  const fetchUsers = async (page = 1, pageSize = 10, filters = {}) => {
+  const fetchUsers = useCallback(async (page = 1, pageSize = 10, filters = {}) => {
     if (!token) {
       setUsers([]);
       setLoading(false);
@@ -100,15 +101,15 @@ const UserManagement = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [token, search, roleFilter, statusFilter]);
 
-
-  
   useEffect(() => {
-    if (token) {
+    if (!token) return undefined;
+    const timer = window.setTimeout(() => {
       fetchUsers(1, pagination.pageSize);
-    }
-  }, [token, roleFilter, statusFilter]);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [token, roleFilter, statusFilter, fetchUsers, pagination.pageSize]);
 
 
   // Tìm kiếm
@@ -182,7 +183,7 @@ const UserManagement = () => {
       };
 
       // Không cho Admin tự thay đổi role/status
-      if (editingUser._id === user?._id) {
+      if (String(editingUser._id) === String(currentUserId)) {
         delete updateData.role;
         delete updateData.status;
       }
@@ -214,7 +215,7 @@ const UserManagement = () => {
   // Xóa User
   const handleDeleteUser = (record) => {
     // Không cho Admin tự xóa tài khoản của mình
-    if (record._id === user?._id) {
+    if (String(record._id) === String(currentUserId)) {
       message.warning("Bạn không thể xóa tài khoản đang đăng nhập");
       return;
     }
@@ -351,7 +352,7 @@ const UserManagement = () => {
           <Button
             danger
             icon={<DeleteOutlined />}
-            disabled={record._id === user?._id}
+            disabled={String(record._id) === String(currentUserId)}
             onClick={() => handleDeleteUser(record)}
           >
             Xóa
@@ -535,7 +536,7 @@ const UserManagement = () => {
             ]}
           >
             <Select
-              disabled={editingUser?._id === user?._id}
+              disabled={String(editingUser?._id) === String(currentUserId)}
               options={[
                 { value: "admin", label: "Admin" },
                 { value: "reader", label: "Reader" },
@@ -555,7 +556,7 @@ const UserManagement = () => {
             ]}
           >
             <Select
-              disabled={editingUser?._id === user?._id}
+              disabled={String(editingUser?._id) === String(currentUserId)}
               options={[
                 { value: "active", label: "Hoạt động" },
                 { value: "inactive", label: "Vô hiệu hóa" },
@@ -568,7 +569,7 @@ const UserManagement = () => {
           </Form.Item>
         </Form>
 
-        {editingUser?._id === user?._id && (
+        {String(editingUser?._id) === String(currentUserId) && (
           <Typography.Text type="warning">
             Bạn không thể tự thay đổi vai trò hoặc trạng thái tài khoản của
             mình.

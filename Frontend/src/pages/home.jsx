@@ -22,7 +22,7 @@ import Header from "../components/layout/Header"
 
 const FALLBACK_COVER = "https://placehold.co/300x420?text=No+Cover";
 
-const Home = () => {
+const Home = ({ hideHeader = false }) => {
   const navigate = useNavigate();
 
   const [books, setBooks] = useState([]);
@@ -225,7 +225,7 @@ const Home = () => {
 
   return (
     <main className="home-page">
-      <Header />
+      {!hideHeader && <Header />}
       {/* Banner giới thiệu */}
       <section className="home-hero">
         <div className="home-hero-inner">

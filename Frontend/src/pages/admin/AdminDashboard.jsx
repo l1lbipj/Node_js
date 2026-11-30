@@ -75,7 +75,10 @@ const AdminDashboard = () => {
   }, [token]);
 
   useEffect(() => {
-    fetchDashboardStats();
+    const timer = window.setTimeout(() => {
+      fetchDashboardStats();
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [fetchDashboardStats]);
 
   // Loading

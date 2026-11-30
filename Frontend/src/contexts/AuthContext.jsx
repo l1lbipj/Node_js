@@ -1,6 +1,5 @@
 
 import {
-  createContext,
   useState,
   useEffect,
   useCallback,
@@ -8,8 +7,7 @@ import {
 
 import authService from "../services/auth.service";
 import storage from "../utils/storage";
-
-export const AuthContext = createContext(null);
+import { AuthContext } from "./authContextInstance";
 
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(() => storage.getUser());

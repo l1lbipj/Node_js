@@ -102,7 +102,8 @@ const Header = () => {
 
   // Đóng menu mobile khi chuyển trang
   useEffect(() => {
-    closeMenu();
+    const timer = window.setTimeout(closeMenu, 0);
+    return () => window.clearTimeout(timer);
   }, [location.pathname]);
 
   // ==============================
@@ -223,8 +224,7 @@ const Header = () => {
     const keyword = searchValue.trim().toLowerCase();
 
     if (keyword.length < 2) {
-      setSuggestions([]);
-      return;
+      return undefined;
     }
 
     const timer = setTimeout(() => {
@@ -353,7 +353,12 @@ const Header = () => {
       <AutoComplete
         value={searchValue}
         options={suggestionOptions}
-        onChange={setSearchValue}
+        onChange={(value) => {
+          setSearchValue(value);
+          if (!value || value.trim().length < 2) {
+            setSuggestions([]);
+          }
+        }}
         onSelect={handleSelectBook}
         filterOption={false}
         notFoundContent={

@@ -197,7 +197,10 @@ const ReaderReviews = () => {
   }, [token, user?._id, user?.id]);
 
   useEffect(() => {
-    fetchMyReviews();
+    const timer = window.setTimeout(() => {
+      fetchMyReviews();
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [fetchMyReviews]);
 
   // ========================================

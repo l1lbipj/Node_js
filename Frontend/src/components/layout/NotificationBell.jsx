@@ -43,6 +43,7 @@ const NotificationBell = () => {
   const [error, setError] = useState(false);
   const [processingId, setProcessingId] = useState(null);
   const [markingAll, setMarkingAll] = useState(false);
+  const [now, setNow] = useState(() => Date.now());
 
   // ========================================
   // XỬ LÝ DỮ LIỆU API
@@ -90,6 +91,7 @@ const NotificationBell = () => {
 
       setNotifications(getNotificationList(listResponse));
       setUnreadCount(getUnreadValue(countResponse));
+      setNow(Date.now());
     } catch (err) {
       console.error("Lỗi tải thông báo:", err);
 
@@ -106,13 +108,18 @@ const NotificationBell = () => {
   // ========================================
 
   useEffect(() => {
-    fetchNotifications();
+    const initialTimer = window.setTimeout(() => {
+      fetchNotifications();
+    }, 0);
 
     const interval = setInterval(() => {
       fetchNotifications();
     }, 30000);
 
-    return () => clearInterval(interval);
+    return () => {
+      window.clearTimeout(initialTimer);
+      clearInterval(interval);
+    };
   }, [fetchNotifications]);
 
   // ========================================
@@ -120,6 +127,9 @@ const NotificationBell = () => {
   // ========================================
 
   const handleOpenChange = (visible) => {
+    if (visible) {
+      setNow(Date.now());
+    }
     setOpen(visible);
   };
 
@@ -285,7 +295,7 @@ const NotificationBell = () => {
       return "";
     }
 
-    const diff = Date.now() - createdAt.getTime();
+    const diff = now - createdAt.getTime();
 
     if (diff < 0) {
       return createdAt.toLocaleString("vi-VN");

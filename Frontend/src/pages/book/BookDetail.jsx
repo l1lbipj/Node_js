@@ -149,11 +149,17 @@ const BookDetail = () => {
   // ==============================
 
   useEffect(() => {
-    fetchBook();
+    const timer = window.setTimeout(() => {
+      fetchBook();
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [fetchBook]);
 
   useEffect(() => {
-    fetchReviews();
+    const timer = window.setTimeout(() => {
+      fetchReviews();
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [fetchReviews]);
 
   // ==============================

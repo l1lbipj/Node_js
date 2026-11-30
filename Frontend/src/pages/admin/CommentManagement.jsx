@@ -121,7 +121,10 @@ const CommentManagement = () => {
   );
 
   useEffect(() => {
-    fetchComments(1, 10);
+    const timer = window.setTimeout(() => {
+      fetchComments(1, 10);
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [fetchComments]);
 
   // Tìm kiếm

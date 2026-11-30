@@ -150,12 +150,16 @@ const LogManagement = () => {
 
   // Chờ AuthContext xác thực xong
   useEffect(() => {
-    if (authLoading || !token) return;
+    if (authLoading || !token) return undefined;
 
-    fetchLogs(1, 20, {
-      search: "",
-      entityType: undefined,
-    });
+    const timer = window.setTimeout(() => {
+      fetchLogs(1, 20, {
+        search: "",
+        entityType: undefined,
+      });
+    }, 0);
+
+    return () => window.clearTimeout(timer);
   }, [authLoading, token, fetchLogs]);
 
   // Tìm kiếm và lọc

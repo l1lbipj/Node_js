@@ -147,11 +147,17 @@ const BookManagement = () => {
 
   // Chỉ tải dữ liệu một lần theo đúng dependency
   useEffect(() => {
-    fetchBooks();
+    const timer = window.setTimeout(() => {
+      fetchBooks();
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [fetchBooks]);
 
   useEffect(() => {
-    fetchPublishers();
+    const timer = window.setTimeout(() => {
+      fetchPublishers();
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [fetchPublishers]);
 
   // =========================
@@ -221,19 +227,14 @@ const BookManagement = () => {
   // =========================
   // PAGINATION
   // =========================
+  const totalPages = Math.max(Math.ceil(filteredBooks.length / pageSize), 1);
+  const safeCurrentPage = Math.min(currentPage, totalPages);
+
   const paginatedBooks = useMemo(() => {
-    const startIndex = (currentPage - 1) * pageSize;
+    const startIndex = (safeCurrentPage - 1) * pageSize;
 
     return filteredBooks.slice(startIndex, startIndex + pageSize);
-  }, [filteredBooks, currentPage]);
-
-  useEffect(() => {
-    const totalPages = Math.ceil(filteredBooks.length / pageSize);
-
-    if (currentPage > totalPages) {
-      setCurrentPage(Math.max(totalPages, 1));
-    }
-  }, [filteredBooks.length, currentPage]);
+  }, [filteredBooks, safeCurrentPage]);
 
   // =========================
   // OPEN CREATE MODAL
@@ -681,7 +682,7 @@ const BookManagement = () => {
             emptyText: <Empty description="Không có sách nào" />,
           }}
           pagination={{
-            current: currentPage,
+            current: safeCurrentPage,
             pageSize,
             total: filteredBooks.length,
             showSizeChanger: false,

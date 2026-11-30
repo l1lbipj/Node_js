@@ -1,5 +1,4 @@
 
-import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   Avatar,
@@ -8,9 +7,7 @@ import {
   Col,
   Row,
   Space,
-  Statistic,
   Typography,
-  message,
 } from "antd";
 import {
   BookOutlined,
@@ -23,58 +20,12 @@ import {
 } from "@ant-design/icons";
 
 import useAuth from "../../hooks/useAuth";
-import bookService from "../../services/bookService";
 
 const { Title, Text, Paragraph } = Typography;
 
 const ReaderDashboard = () => {
   const navigate = useNavigate();
   const { user } = useAuth();
-
-  const [books, setBooks] = useState([]);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    let mounted = true;
-
-    const fetchBooks = async () => {
-      try {
-        setLoading(true);
-
-        const response = await bookService.getAllBooks();
-
-        const bookList =
-          response?.data?.books ||
-          response?.books ||
-          response?.data ||
-          [];
-
-        if (!Array.isArray(bookList)) {
-          throw new Error("Dữ liệu sách không hợp lệ");
-        }
-
-        if (mounted) {
-          setBooks(bookList);
-        }
-      } catch (error) {
-        console.error("Lỗi lấy danh sách sách:", error);
-
-        if (mounted) {
-          message.error("Không thể tải danh sách sách.");
-        }
-      } finally {
-        if (mounted) {
-          setLoading(false);
-        }
-      }
-    };
-
-    fetchBooks();
-
-    return () => {
-      mounted = false;
-    };
-  }, []);
 
   const quickLinks = [
     {

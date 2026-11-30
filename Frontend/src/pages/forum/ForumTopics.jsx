@@ -1,15 +1,17 @@
-
 import { useCallback, useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import dayjs from "dayjs";
 import {
-  Alert,
   Avatar,
   Button,
   Card,
   Col,
   Empty,
+  Form,
   Input,
+  Modal,
   Pagination,
+  Popconfirm,
   Row,
   Select,
   Space,
@@ -23,6 +25,9 @@ import {
   BookOutlined,
   CalendarOutlined,
   CommentOutlined,
+  DeleteOutlined,
+  EditOutlined,
+  PlusOutlined,
   ReloadOutlined,
   SearchOutlined,
   UserOutlined,
@@ -32,6 +37,7 @@ import useAuth from "../../hooks/useAuth";
 import forumTopicService from "../../services/forumTopicService";
 
 const { Title, Text, Paragraph } = Typography;
+const { TextArea } = Input;
 
 const CATEGORY_OPTIONS = [
   { label: "Thảo luận", value: "Discussion" },
@@ -60,13 +66,14 @@ const CATEGORY_CONFIG = {
 };
 
 const ForumTopics = () => {
+  const navigate = useNavigate();
   const { user, token, loading: authLoading, isAuthenticated } = useAuth();
 
+  const currentUserId = user?.id || user?._id;
   const isAdmin = user?.role === "admin";
 
   const [topics, setTopics] = useState([]);
   const [loading, setLoading] = useState(false);
-  const [accessDenied, setAccessDenied] = useState(false);
 
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState(undefined);
@@ -77,18 +84,21 @@ const ForumTopics = () => {
     total: 0,
   });
 
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editingTopic, setEditingTopic] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const [form] = Form.useForm();
+
   // ========================================
   // LẤY DANH SÁCH CHỦ ĐỀ
-  // CHỈ ADMIN ĐƯỢC BACKEND HỖ TRỢ
   // ========================================
 
   const fetchTopics = useCallback(
     async (page = 1, pageSize = pagination.pageSize, filters = {}) => {
-      if (!token || !isAdmin) return;
+      if (!token) return;
 
       try {
         setLoading(true);
-        setAccessDenied(false);
 
         const selectedSearch = Object.prototype.hasOwnProperty.call(
           filters,
@@ -136,9 +146,7 @@ const ForumTopics = () => {
 
         setTopics([]);
 
-        if (status === 403) {
-          setAccessDenied(true);
-        } else if (status === 401) {
+        if (status === 401) {
           message.error(
             "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.",
           );
@@ -158,26 +166,26 @@ const ForumTopics = () => {
         setLoading(false);
       }
     },
-    [token, isAdmin, search, category, pagination.pageSize],
+    [token, search, category, pagination.pageSize],
   );
 
   useEffect(() => {
-    if (!authLoading && isAuthenticated && isAdmin) {
+    if (authLoading || !isAuthenticated) return undefined;
+
+    const timer = window.setTimeout(() => {
       fetchTopics(1, 10);
-    }
-  }, [authLoading, isAuthenticated, isAdmin, fetchTopics]);
+    }, 0);
+
+    return () => window.clearTimeout(timer);
+  }, [authLoading, isAuthenticated, fetchTopics]);
 
   // ========================================
-  // TÌM KIẾM
+  // TÌM KIẾM & LỌC
   // ========================================
 
   const handleSearch = () => {
     fetchTopics(1, pagination.pageSize);
   };
-
-  // ========================================
-  // LỌC DANH MỤC
-  // ========================================
 
   const handleCategoryChange = (value) => {
     setCategory(value);
@@ -187,12 +195,83 @@ const ForumTopics = () => {
     });
   };
 
-  // ========================================
-  // PHÂN TRANG
-  // ========================================
-
   const handlePaginationChange = (page, pageSize) => {
     fetchTopics(page, pageSize);
+  };
+
+  // ========================================
+  // TẠO / SỬA / XÓA CHỦ ĐỀ
+  // ========================================
+
+  const openCreateModal = () => {
+    setEditingTopic(null);
+    form.resetFields();
+    form.setFieldsValue({ category: "Discussion" });
+    setModalOpen(true);
+  };
+
+  const openEditModal = (topic) => {
+    setEditingTopic(topic);
+    form.setFieldsValue({
+      title: topic.title,
+      category: topic.category,
+      content: topic.content,
+    });
+    setModalOpen(true);
+  };
+
+  const handleSaveTopic = async (values) => {
+    try {
+      setSaving(true);
+
+      const payload = {
+        title: values.title.trim(),
+        category: values.category,
+        content: values.content.trim(),
+      };
+
+      if (editingTopic) {
+        await forumTopicService.updateForumTopic(
+          token,
+          editingTopic._id,
+          payload,
+        );
+        message.success("Cập nhật chủ đề thành công.");
+      } else {
+        await forumTopicService.createForumTopic(token, payload);
+        message.success("Đăng chủ đề mới thành công.");
+      }
+
+      setModalOpen(false);
+      setEditingTopic(null);
+      form.resetFields();
+
+      await fetchTopics(1, pagination.pageSize);
+    } catch (error) {
+      message.error(
+        error.response?.data?.message || "Không thể lưu chủ đề.",
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDeleteTopic = async (topicId) => {
+    try {
+      await forumTopicService.deleteForumTopic(token, topicId);
+      message.success("Đã xóa chủ đề và các bình luận liên quan.");
+
+      const nextPage =
+        topics.length === 1 && pagination.current > 1
+          ? pagination.current - 1
+          : pagination.current;
+
+      await fetchTopics(nextPage, pagination.pageSize);
+    } catch (error) {
+      message.error(
+        error.response?.data?.message || "Không thể xóa chủ đề.",
+      );
+    }
   };
 
   // ========================================
@@ -215,11 +294,17 @@ const ForumTopics = () => {
 
   const renderTopicCard = (topic) => {
     const author = topic.userId;
+    const authorId =
+      typeof author === "object" ? author?._id || author?.id : author;
+    const isOwner =
+      Boolean(currentUserId) && String(authorId) === String(currentUserId);
+    const canDelete = isOwner || isAdmin;
 
     return (
       <Card
         key={topic._id}
         hoverable
+        onClick={() => navigate(`/forum/${topic._id}`)}
         style={{
           height: "100%",
           borderRadius: 12,
@@ -299,13 +384,38 @@ const ForumTopics = () => {
               </div>
             </Space>
 
-            <Space size={12} wrap>
+            <Space size={8} wrap onClick={(e) => e.stopPropagation()}>
               <Text type="secondary" style={{ fontSize: 12 }}>
                 <CalendarOutlined />{" "}
                 {topic.createdAt
                   ? dayjs(topic.createdAt).format("DD/MM/YYYY")
                   : "—"}
               </Text>
+
+              {isOwner && (
+                <Button
+                  size="small"
+                  icon={<EditOutlined />}
+                  onClick={() => openEditModal(topic)}
+                >
+                  Sửa
+                </Button>
+              )}
+
+              {canDelete && (
+                <Popconfirm
+                  title="Xóa chủ đề này?"
+                  description="Toàn bộ bình luận trong chủ đề sẽ bị xóa."
+                  okText="Xóa"
+                  cancelText="Hủy"
+                  okButtonProps={{ danger: true }}
+                  onConfirm={() => handleDeleteTopic(topic._id)}
+                >
+                  <Button size="small" danger icon={<DeleteOutlined />}>
+                    Xóa
+                  </Button>
+                </Popconfirm>
+              )}
             </Space>
           </div>
         </Space>
@@ -332,10 +442,6 @@ const ForumTopics = () => {
     );
   }
 
-  // ========================================
-  // CHƯA ĐĂNG NHẬP
-  // ========================================
-
   if (!isAuthenticated) {
     return (
       <Card style={{ margin: 24, textAlign: "center" }}>
@@ -343,10 +449,6 @@ const ForumTopics = () => {
       </Card>
     );
   }
-
-  // ========================================
-  // GIAO DIỆN CHÍNH
-  // ========================================
 
   return (
     <div style={{ padding: 24 }}>
@@ -371,7 +473,7 @@ const ForumTopics = () => {
           </Text>
         </div>
 
-        {isAdmin && (
+        <Space wrap>
           <Button
             icon={<ReloadOutlined />}
             onClick={() => fetchTopics(1, pagination.pageSize)}
@@ -379,7 +481,15 @@ const ForumTopics = () => {
           >
             Làm mới
           </Button>
-        )}
+
+          <Button
+            type="primary"
+            icon={<PlusOutlined />}
+            onClick={openCreateModal}
+          >
+            Tạo chủ đề mới
+          </Button>
+        </Space>
       </div>
 
       {/* GIỚI THIỆU */}
@@ -413,137 +523,178 @@ const ForumTopics = () => {
         </Row>
       </Card>
 
-      {/* THÔNG BÁO QUYỀN TRUY CẬP */}
-      {!isAdmin ? (
-        <Card style={{ borderRadius: 12 }}>
-          <Alert
-            type="warning"
-            showIcon
-            message="Chưa được cấp quyền truy cập diễn đàn"
-            description={
-              <>
-                Tài khoản của bạn hiện tại là{" "}
-                <Text strong>
-                  {user?.role === "reader"
-                    ? "Reader"
-                    : user?.role === "publisher"
-                      ? "Publisher"
-                      : user?.role || "thành viên"}
-                </Text>
-                . Backend hiện chỉ cho phép Admin xem danh sách và chi tiết
-                chủ đề diễn đàn.
-                <br />
-                <br />
-                Bạn vẫn có thể truy cập giao diện diễn đàn, nhưng cần Backend
-                hỗ trợ thêm quyền truy cập để sử dụng chức năng này.
-              </>
-            }
+      {/* TÌM KIẾM VÀ LỌC */}
+      <Card style={{ marginBottom: 24, borderRadius: 12 }}>
+        <Space
+          wrap
+          style={{
+            width: "100%",
+          }}
+        >
+          <Input
+            placeholder="Tìm kiếm tiêu đề hoặc nội dung..."
+            prefix={<SearchOutlined />}
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            onPressEnter={handleSearch}
+            allowClear
+            style={{
+              width: 320,
+              maxWidth: "100%",
+            }}
           />
-        </Card>
-      ) : (
-        <>
-          {/* LỖI QUYỀN TRUY CẬP TỪ BACKEND */}
-          {accessDenied && (
-            <Card style={{ marginBottom: 24, borderRadius: 12 }}>
-              <Alert
-                type="error"
-                showIcon
-                message="Không có quyền truy cập"
-                description="Backend từ chối quyền xem danh sách chủ đề. Vui lòng kiểm tra lại quyền tài khoản."
-              />
-            </Card>
-          )}
 
-          {/* TÌM KIẾM VÀ LỌC */}
-          <Card style={{ marginBottom: 24, borderRadius: 12 }}>
-            <Space
-              wrap
-              style={{
-                width: "100%",
+          <Select
+            placeholder="Tất cả danh mục"
+            allowClear
+            value={category}
+            onChange={handleCategoryChange}
+            options={CATEGORY_OPTIONS}
+            style={{ width: 200 }}
+          />
+
+          <Button
+            type="primary"
+            icon={<SearchOutlined />}
+            onClick={handleSearch}
+          >
+            Tìm kiếm
+          </Button>
+        </Space>
+      </Card>
+
+      {/* DANH SÁCH CHỦ ĐỀ */}
+      <div style={{ marginBottom: 20 }}>
+        <Title level={3}>
+          <CommentOutlined /> Chủ đề diễn đàn
+        </Title>
+
+        <Text type="secondary">
+          {pagination.total} chủ đề được tìm thấy
+        </Text>
+      </div>
+
+      {loading ? (
+        <div style={{ textAlign: "center", padding: 60 }}>
+          <Spin size="large" tip="Đang tải chủ đề..." />
+        </div>
+      ) : topics.length > 0 ? (
+        <>
+          <Row gutter={[16, 16]}>
+            {topics.map((topic) => (
+              <Col xs={24} md={12} xl={12} key={topic._id}>
+                {renderTopicCard(topic)}
+              </Col>
+            ))}
+          </Row>
+
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "center",
+              marginTop: 32,
+            }}
+          >
+            <Pagination
+              current={pagination.current}
+              pageSize={pagination.pageSize}
+              total={pagination.total}
+              showSizeChanger
+              pageSizeOptions={["10", "20", "50", "100"]}
+              showTotal={(total) => `Tổng ${total} chủ đề`}
+              onChange={handlePaginationChange}
+            />
+          </div>
+        </>
+      ) : (
+        <Card style={{ borderRadius: 12 }}>
+          <Empty description="Chưa có chủ đề diễn đàn nào" />
+        </Card>
+      )}
+
+      {/* MODAL TẠO / CHỈNH SỬA CHỦ ĐỀ */}
+      <Modal
+        title={editingTopic ? "Chỉnh sửa chủ đề" : "Tạo chủ đề mới"}
+        open={modalOpen}
+        onCancel={() => {
+          setModalOpen(false);
+          setEditingTopic(null);
+          form.resetFields();
+        }}
+        footer={null}
+        destroyOnHidden
+      >
+        <Form form={form} layout="vertical" onFinish={handleSaveTopic}>
+          <Form.Item
+            name="title"
+            label="Tiêu đề"
+            rules={[
+              {
+                required: true,
+                whitespace: true,
+                message: "Vui lòng nhập tiêu đề",
+              },
+              {
+                max: 200,
+                message: "Tiêu đề tối đa 200 ký tự",
+              },
+            ]}
+          >
+            <Input placeholder="Nhập tiêu đề chủ đề" maxLength={200} />
+          </Form.Item>
+
+          <Form.Item
+            name="category"
+            label="Danh mục"
+            rules={[
+              {
+                required: true,
+                message: "Vui lòng chọn danh mục",
+              },
+            ]}
+          >
+            <Select options={CATEGORY_OPTIONS} />
+          </Form.Item>
+
+          <Form.Item
+            name="content"
+            label="Nội dung"
+            rules={[
+              {
+                required: true,
+                whitespace: true,
+                message: "Vui lòng nhập nội dung",
+              },
+              {
+                max: 5000,
+                message: "Nội dung tối đa 5000 ký tự",
+              },
+            ]}
+          >
+            <TextArea
+              rows={5}
+              maxLength={5000}
+              showCount
+              placeholder="Chia sẻ suy nghĩ của bạn..."
+            />
+          </Form.Item>
+
+          <Space style={{ width: "100%", justifyContent: "flex-end" }}>
+            <Button
+              onClick={() => {
+                setModalOpen(false);
+                setEditingTopic(null);
+                form.resetFields();
               }}
             >
-              <Input
-                placeholder="Tìm kiếm tiêu đề hoặc nội dung..."
-                prefix={<SearchOutlined />}
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-                onPressEnter={handleSearch}
-                allowClear
-                style={{
-                  width: 320,
-                  maxWidth: "100%",
-                }}
-              />
-
-              <Select
-                placeholder="Tất cả danh mục"
-                allowClear
-                value={category}
-                onChange={handleCategoryChange}
-                options={CATEGORY_OPTIONS}
-                style={{ width: 200 }}
-              />
-
-              <Button
-                type="primary"
-                icon={<SearchOutlined />}
-                onClick={handleSearch}
-              >
-                Tìm kiếm
-              </Button>
-            </Space>
-          </Card>
-
-          {/* DANH SÁCH CHỦ ĐỀ */}
-          <div style={{ marginBottom: 20 }}>
-            <Title level={3}>
-              <CommentOutlined /> Chủ đề diễn đàn
-            </Title>
-
-            <Text type="secondary">
-              {pagination.total} chủ đề được tìm thấy
-            </Text>
-          </div>
-
-          {loading ? (
-            <div style={{ textAlign: "center", padding: 60 }}>
-              <Spin size="large" tip="Đang tải chủ đề..." />
-            </div>
-          ) : topics.length > 0 ? (
-            <>
-              <Row gutter={[16, 16]}>
-                {topics.map((topic) => (
-                  <Col xs={24} md={12} xl={12} key={topic._id}>
-                    {renderTopicCard(topic)}
-                  </Col>
-                ))}
-              </Row>
-
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "center",
-                  marginTop: 32,
-                }}
-              >
-                <Pagination
-                  current={pagination.current}
-                  pageSize={pagination.pageSize}
-                  total={pagination.total}
-                  showSizeChanger
-                  pageSizeOptions={["10", "20", "50", "100"]}
-                  showTotal={(total) => `Tổng ${total} chủ đề`}
-                  onChange={handlePaginationChange}
-                />
-              </div>
-            </>
-          ) : (
-            <Card style={{ borderRadius: 12 }}>
-              <Empty description="Chưa có chủ đề diễn đàn nào" />
-            </Card>
-          )}
-        </>
-      )}
+              Hủy
+            </Button>
+            <Button type="primary" htmlType="submit" loading={saving}>
+              {editingTopic ? "Lưu thay đổi" : "Đăng chủ đề"}
+            </Button>
+          </Space>
+        </Form>
+      </Modal>
     </div>
   );
 };
