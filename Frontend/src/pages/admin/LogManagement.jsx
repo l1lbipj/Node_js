@@ -1,4 +1,3 @@
-
 import { useCallback, useEffect, useState } from "react";
 import {
   Card,
@@ -17,7 +16,6 @@ import {
   Spin,
   Empty,
 } from "antd";
-
 import {
   SearchOutlined,
   ReloadOutlined,
@@ -55,19 +53,152 @@ const entityColors = {
   system: "default",
 };
 
+const actionLabels = {
+  CREATE: "Tạo mới",
+  POST: "Tạo mới",
+  UPDATE: "Cập nhật",
+  PUT: "Cập nhật",
+  PATCH: "Cập nhật",
+  DELETE: "Xóa",
+  LOGIN: "Đăng nhập",
+  LOGOUT: "Đăng xuất",
+  APPROVE: "Phê duyệt",
+  REJECT: "Từ chối",
+  BLOCK: "Khóa tài khoản",
+  UNBLOCK: "Mở khóa tài khoản",
+};
+
+const actionColors = {
+  CREATE: "green",
+  POST: "green",
+  UPDATE: "blue",
+  PUT: "blue",
+  PATCH: "blue",
+  DELETE: "red",
+  LOGIN: "cyan",
+  LOGOUT: "default",
+  APPROVE: "green",
+  REJECT: "volcano",
+  BLOCK: "red",
+  UNBLOCK: "geekblue",
+};
+
+const actionVerbs = {
+  CREATE: "đã tạo mới",
+  POST: "đã tạo mới",
+  UPDATE: "đã cập nhật",
+  PUT: "đã cập nhật",
+  PATCH: "đã cập nhật",
+  DELETE: "đã xóa",
+  LOGIN: "đã đăng nhập vào",
+  LOGOUT: "đã đăng xuất khỏi",
+  APPROVE: "đã phê duyệt",
+  REJECT: "đã từ chối",
+  BLOCK: "đã khóa",
+  UNBLOCK: "đã mở khóa",
+};
+
+const roleLabels = {
+  admin: "Quản trị viên",
+  publisher: "Nhà xuất bản",
+  reader: "Độc giả",
+};
+
+// Từ điển ánh xạ các endpoint đặc thù sang ngôn ngữ nghiệp vụ
+const customRouteRules = [
+  { pattern: /\/login/i, text: "đã đăng nhập vào hệ thống" },
+  { pattern: /\/logout/i, text: "đã đăng xuất khỏi hệ thống" },
+  { pattern: /\/register|\/signup/i, text: "đã đăng ký tài khoản mới" },
+  { pattern: /\/change-password|\/reset-password/i, text: "đã thay đổi mật khẩu" },
+  { pattern: /\/profile/i, text: "đã cập nhật thông tin cá nhân" },
+  { pattern: /\/approve/i, text: "đã phê duyệt nội dung" },
+  { pattern: /\/reject/i, text: "đã từ chối nội dung" },
+  { pattern: /\/ban|\/block|\/lock/i, text: "đã khóa tài khoản người dùng" },
+  { pattern: /\/unban|\/unblock|\/unlock/i, text: "đã mở khóa tài khoản người dùng" },
+  { pattern: /\/status/i, text: "đã thay đổi trạng thái" },
+  { pattern: /\/role/i, text: "đã thay đổi phân quyền người dùng" },
+];
+
 const getEntityLabel = (value) => {
   return (
     entityOptions.find((item) => item.value === value)?.label ||
-    value ||
-    "Không xác định"
+    "dữ liệu hệ thống"
   );
 };
+
+const normalizeActionKey = (action, description = "") => {
+  if (action) {
+    const upper = action.trim().toUpperCase();
+    if (actionLabels[upper]) return upper;
+  }
+
+  // Fallback trích xuất từ HTTP Method trong description nếu action không rõ ràng
+  const methodMatch = description.match(/\b(POST|PUT|PATCH|DELETE)\b/i);
+  if (methodMatch) {
+    return methodMatch[1].toUpperCase();
+  }
+
+  return "UPDATE";
+};
+
+const getActionLabel = (action, description) => {
+  const key = normalizeActionKey(action, description);
+  return actionLabels[key] || "Thao tác hệ thống";
+};
+
+const getActionColor = (action, description) => {
+  const key = normalizeActionKey(action, description);
+  return actionColors[key] || "default";
+};
+
+/**
+ * Chuyển đổi mọi mô tả kỹ thuật / endpoint thành câu tiếng Việt tự nhiên
+ */
+const formatActivityDescription = (
+  description,
+  action,
+  entityType,
+  actorName
+) => {
+  const actor = actorName || "Người dùng";
+  const rawDesc = (description || "").trim();
+
+  // Kiểm tra xem description có chứa endpoint hoặc HTTP method không
+  const isEndpoint =
+    /(?:^|\s)(?:GET|POST|PUT|PATCH|DELETE)\s+\/[^\s]*/i.test(rawDesc) ||
+    /^\/api\/[^\s]*/i.test(rawDesc) ||
+    /^\/[a-z0-9-_]+\//i.test(rawDesc);
+
+  // Nếu description đã là văn bản mô tả tự nhiên từ backend (không chứa endpoint)
+  if (rawDesc && !isEndpoint) {
+    return rawDesc;
+  }
+
+  // 1. Kiểm tra các rule nghiệp vụ đặc thù từ đường dẫn endpoint
+  if (rawDesc) {
+    const matchedRule = customRouteRules.find((rule) =>
+      rule.pattern.test(rawDesc)
+    );
+    if (matchedRule) {
+      return `${actor} ${matchedRule.text}`;
+    }
+  }
+
+  // 2. Ghép câu chuẩn theo cấu trúc: [Người thực hiện] + [Động từ] + [Đối tượng]
+  const actionKey = normalizeActionKey(action, rawDesc);
+  const verb = actionVerbs[actionKey] || "đã thao tác với";
+  const target = getEntityLabel(entityType).toLocaleLowerCase("vi-VN");
+
+  return `${actor} ${verb} ${target}`;
+};
+
+const getRoleLabel = (value) =>
+  roleLabels[value] || value || "Không có dữ liệu";
 
 const formatDate = (date) => {
   if (!date) return "Không có dữ liệu";
 
   const parsedDate = new Date(date);
-
   if (Number.isNaN(parsedDate.getTime())) {
     return "Không hợp lệ";
   }
@@ -120,11 +251,7 @@ const LogManagement = () => {
           params.entityType = filters.entityType;
         }
 
-        const response = await logService.getAllActivityLogs(
-          token,
-          params
-        );
-
+        const response = await logService.getAllActivityLogs(token, params);
         const result = response?.data;
 
         setLogs(result?.activityLogs || []);
@@ -136,7 +263,6 @@ const LogManagement = () => {
         });
       } catch (error) {
         console.error("Fetch Activity Logs Error:", error);
-
         message.error(
           error.response?.data?.message ||
             "Không thể tải danh sách nhật ký hoạt động"
@@ -201,20 +327,13 @@ const LogManagement = () => {
       setDetailLoading(true);
       setSelectedLog(null);
 
-      const response = await logService.getActivityLogById(
-        token,
-        record._id
-      );
-
+      const response = await logService.getActivityLogById(token, record._id);
       setSelectedLog(response?.data || null);
     } catch (error) {
       console.error("Get Activity Log Detail Error:", error);
-
       message.error(
-        error.response?.data?.message ||
-          "Không thể tải chi tiết nhật ký"
+        error.response?.data?.message || "Không thể tải chi tiết nhật ký"
       );
-
       setDetailVisible(false);
     } finally {
       setDetailLoading(false);
@@ -241,21 +360,13 @@ const LogManagement = () => {
       title: "Người thực hiện",
       dataIndex: "userId",
       key: "user",
-      width: 210,
+      width: 220,
       render: (user) => (
         <Space>
-          <Avatar
-            src={user?.avatar}
-            icon={<UserOutlined />}
-          />
-
+          <Avatar src={user?.avatar} icon={<UserOutlined />} />
           <div>
-            <Text strong>
-              {user?.fullName || "Người dùng không tồn tại"}
-            </Text>
-
+            <Text strong>{user?.fullName || "Người dùng không tồn tại"}</Text>
             <br />
-
             <Text type="secondary" style={{ fontSize: 12 }}>
               {user?.email || "Không có email"}
             </Text>
@@ -268,17 +379,17 @@ const LogManagement = () => {
       dataIndex: "action",
       key: "action",
       width: 150,
-      render: (action) => (
-        <Tag color="blue">
-          {action || "Không xác định"}
+      render: (action, record) => (
+        <Tag color={getActionColor(action, record.description)}>
+          {getActionLabel(action, record.description)}
         </Tag>
       ),
     },
     {
-      title: "Loại đối tượng",
+      title: "Đối tượng tác động",
       dataIndex: "entityType",
       key: "entityType",
-      width: 150,
+      width: 160,
       render: (value) => (
         <Tag color={entityColors[value] || "default"}>
           {getEntityLabel(value)}
@@ -286,15 +397,24 @@ const LogManagement = () => {
       ),
     },
     {
-      title: "Mô tả",
+      title: "Nội dung hoạt động",
       dataIndex: "description",
       key: "description",
       ellipsis: true,
-      render: (description) => (
-        <Tooltip title={description}>
-          <span>{description || "Không có mô tả"}</span>
-        </Tooltip>
-      ),
+      render: (description, record) => {
+        const readableText = formatActivityDescription(
+          description,
+          record.action,
+          record.entityType,
+          record.userId?.fullName
+        );
+
+        return (
+          <Tooltip title={readableText}>
+            <span>{readableText}</span>
+          </Tooltip>
+        );
+      },
     },
     {
       title: "Thời gian",
@@ -321,7 +441,6 @@ const LogManagement = () => {
     },
   ];
 
-  // Chờ xác thực đăng nhập
   if (authLoading) {
     return (
       <div
@@ -361,7 +480,6 @@ const LogManagement = () => {
         >
           <Space>
             <HistoryOutlined style={{ fontSize: 26 }} />
-
             <Title level={3} style={{ margin: 0 }}>
               Quản lý nhật ký hoạt động
             </Title>
@@ -376,6 +494,10 @@ const LogManagement = () => {
           </Button>
         </div>
 
+        <Text type="secondary" style={{ display: "block", marginBottom: 20 }}>
+          Theo dõi lịch sử thao tác của người dùng và quản trị viên trên hệ thống.
+        </Text>
+
         {/* Bộ lọc */}
         <Space
           wrap
@@ -385,17 +507,17 @@ const LogManagement = () => {
           }}
         >
           <Input
-            placeholder="Tìm kiếm hành động hoặc mô tả..."
+            placeholder="Tìm kiếm theo nội dung hoặc hành động..."
             prefix={<SearchOutlined />}
             value={search}
             onChange={(event) => setSearch(event.target.value)}
             onPressEnter={handleSearch}
             allowClear
-            style={{ width: 300 }}
+            style={{ width: 320 }}
           />
 
           <Select
-            placeholder="Lọc theo loại đối tượng"
+            placeholder="Lọc theo đối tượng"
             allowClear
             value={entityType}
             onChange={setEntityType}
@@ -411,9 +533,7 @@ const LogManagement = () => {
             Tìm kiếm
           </Button>
 
-          <Button onClick={handleReset}>
-            Đặt lại
-          </Button>
+          <Button onClick={handleReset}>Đặt lại</Button>
         </Space>
 
         {/* Bảng nhật ký */}
@@ -422,7 +542,7 @@ const LogManagement = () => {
           columns={columns}
           dataSource={logs}
           loading={loading}
-          scroll={{ x: 1200 }}
+          scroll={{ x: 1150 }}
           pagination={{
             current: pagination.current,
             pageSize: pagination.pageSize,
@@ -458,7 +578,7 @@ const LogManagement = () => {
             Đóng
           </Button>,
         ]}
-        width={700}
+        width={680}
         destroyOnHidden
       >
         {detailLoading ? (
@@ -477,15 +597,11 @@ const LogManagement = () => {
                   src={selectedLog.userId?.avatar}
                   icon={<UserOutlined />}
                 />
-
                 <div>
                   <Text strong>
-                    {selectedLog.userId?.fullName ||
-                      "Người dùng không tồn tại"}
+                    {selectedLog.userId?.fullName || "Người dùng không tồn tại"}
                   </Text>
-
                   <br />
-
                   <Text type="secondary">
                     {selectedLog.userId?.email || "Không có email"}
                   </Text>
@@ -494,39 +610,41 @@ const LogManagement = () => {
             </Descriptions.Item>
 
             <Descriptions.Item label="Vai trò">
-              {selectedLog.userId?.role || "Không có dữ liệu"}
+              {getRoleLabel(selectedLog.userId?.role)}
             </Descriptions.Item>
 
             <Descriptions.Item label="Hành động">
-              <Tag color="blue">
-                {selectedLog.action || "Không xác định"}
+              <Tag
+                color={getActionColor(
+                  selectedLog.action,
+                  selectedLog.description
+                )}
+              >
+                {getActionLabel(selectedLog.action, selectedLog.description)}
               </Tag>
             </Descriptions.Item>
 
-            <Descriptions.Item label="Loại đối tượng">
-              <Tag
-                color={
-                  entityColors[selectedLog.entityType] || "default"
-                }
-              >
+            <Descriptions.Item label="Đối tượng tác động">
+              <Tag color={entityColors[selectedLog.entityType] || "default"}>
                 {getEntityLabel(selectedLog.entityType)}
               </Tag>
             </Descriptions.Item>
 
-            <Descriptions.Item label="Mô tả">
-              {selectedLog.description || "Không có mô tả"}
+            <Descriptions.Item label="Nội dung hoạt động">
+              {formatActivityDescription(
+                selectedLog.description,
+                selectedLog.action,
+                selectedLog.entityType,
+                selectedLog.userId?.fullName
+              )}
             </Descriptions.Item>
 
             <Descriptions.Item label="Địa chỉ IP">
               {selectedLog.ipAddress || "Không có dữ liệu"}
             </Descriptions.Item>
 
-            <Descriptions.Item label="Thời gian tạo">
+            <Descriptions.Item label="Thời gian thực hiện">
               {formatDate(selectedLog.createdAt)}
-            </Descriptions.Item>
-
-            <Descriptions.Item label="Cập nhật lần cuối">
-              {formatDate(selectedLog.updatedAt)}
             </Descriptions.Item>
           </Descriptions>
         ) : (

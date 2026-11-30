@@ -565,33 +565,32 @@ const NotificationBell = () => {
       onOpenChange={handleOpenChange}
       arrow={false}
     >
-      <Tooltip title="Thông báo">
-        <Button
-          type="text"
-          shape="circle"
-          size="large"
-          icon={
-            <Badge
-              count={unreadCount}
-              overflowCount={99}
-              size="small"
-            >
-              <BellOutlined
-                style={{
-                  fontSize: 21,
-                  color: "#333",
-                }}
-              />
-            </Badge>
-          }
-          aria-label={`Thông báo chưa đọc: ${unreadCount}`}
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-          }}
-        />
-      </Tooltip>
+      <Button
+        type="text"
+        shape="circle"
+        size="large"
+        icon={
+          <Badge
+            count={unreadCount}
+            overflowCount={99}
+            size="small"
+          >
+            <BellOutlined
+              style={{
+                fontSize: 21,
+                color: "#333",
+              }}
+            />
+          </Badge>
+        }
+        aria-label={`Thông báo chưa đọc: ${unreadCount}`}
+        title="Thông báo"
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+        }}
+      />
     </Popover>
   );
 };

@@ -3,133 +3,257 @@ const Comment = require("../models/comment.model");
 const Review = require("../models/review.model");
 const ForumTopic = require("../models/forumTopic.model");
 const Report = require("../models/report.model");
+const Publisher = require("../models/publisher.model");
+const Book = require("../models/book.model");
 const { successResponse, errorResponse } = require("../utils/apiResponse");
 const countCharacters = require("../utils/countCharacters");
+
+// ========================================
+// HELPER FUNCTIONS
+// ========================================
 
 const escapeRegex = (value) => {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 };
 
-// Tạo lỗi HTTP để xử lý trong try/catch
+// Tạo lỗi HTTP để xử lý tập trung trong try/catch hoặc transaction
 const createHttpError = (statusCode, message) => {
   const error = new Error(message);
   error.statusCode = statusCode;
   return error;
 };
 
-// Kiểm tra nội dung mục tiêu tồn tại
+// Kiểm tra và chuẩn hóa dữ liệu chuỗi đầu vào
+const validateTextField = (value, fieldName, maxLength = 2000) => {
+  if (typeof value !== "string") {
+    return { error: `${fieldName} phải là chuỗi` };
+  }
+
+  const trimmed = value.trim();
+
+  if (!trimmed) {
+    return { error: `${fieldName} không được để trống` };
+  }
+
+  if (countCharacters(trimmed) > maxLength) {
+    return { error: `${fieldName} không được vượt quá ${maxLength} ký tự` };
+  }
+
+  return { value: trimmed };
+};
+
+// Chuẩn hóa tham số phân trang
+const getPaginationParams = (page = 1, limit = 10) => {
+  const pageNumber = Math.max(parseInt(page, 10) || 1, 1);
+  const limitNumber = Math.min(Math.max(parseInt(limit, 10) || 10, 1), 100);
+  const skip = (pageNumber - 1) * limitNumber;
+
+  return { pageNumber, limitNumber, skip };
+};
+
+// Xác định Model mục tiêu dựa trên targetType
 const getTargetModel = (targetType) => {
-  if (targetType === "Review") {
-    return Review;
-  }
-
-  if (targetType === "ForumTopic") {
-    return ForumTopic;
-  }
-
+  if (targetType === "Review") return Review;
+  if (targetType === "ForumTopic") return ForumTopic;
   return null;
 };
 
-// Xóa Comment và toàn bộ Reply ở mọi cấp
+// Xóa Comment và toàn bộ Reply ở mọi cấp (Duyệt cây bằng Stack)
 const deleteCommentTree = async (comment, session) => {
   const comments = await Comment.find({
     targetType: comment.targetType,
     targetId: comment.targetId,
   })
     .select("_id parentCommentId")
+    .lean()
     .session(session);
 
-  // Tạo danh sách các Comment con theo parentCommentId
   const childrenMap = new Map();
 
   comments.forEach((item) => {
     if (item.parentCommentId) {
       const parentId = item.parentCommentId.toString();
-
       if (!childrenMap.has(parentId)) {
         childrenMap.set(parentId, []);
       }
-
       childrenMap.get(parentId).push(item._id.toString());
     }
   });
 
-  // Duyệt cây Comment bằng Stack
   const idsToDelete = [];
   const stack = [comment._id.toString()];
 
   while (stack.length > 0) {
     const currentId = stack.pop();
-
     idsToDelete.push(currentId);
 
     const children = childrenMap.get(currentId) || [];
-
     children.forEach((childId) => {
       stack.push(childId);
     });
   }
 
-  // Xóa toàn bộ Comment thuộc cây
   const result = await Comment.deleteMany(
-    {
-      _id: {
-        $in: idsToDelete,
-      },
-    },
-    { session },
+    { _id: { $in: idsToDelete } },
+    { session }
   );
 
   return result.deletedCount;
 };
 
+// Lấy thông tin Publisher và danh sách ID review thuộc sách của Publisher
+const getPublisherContext = async (userId) => {
+  const publisher = await Publisher.findOne({ userId }).select("_id").lean();
+  if (!publisher) return null;
+
+  const bookIds = await Book.find({ publisherId: publisher._id }).distinct("_id");
+  const reviewIds = await Review.find({ bookId: { $in: bookIds } }).distinct("_id");
+
+  return { publisher, bookIds, reviewIds };
+};
+
+// ========================================
+// PUBLISHER CONTROLLERS
+// ========================================
+
+// Publisher xem mọi bình luận trên các review thuộc sách của mình (có phân trang)
+const getPublisherComments = async (req, res, next) => {
+  try {
+    const { page = 1, limit = 10 } = req.query;
+    const context = await getPublisherContext(req.user._id);
+
+    if (!context) {
+      return errorResponse(res, "Tài khoản chưa có hồ sơ Publisher", 404);
+    }
+
+    const { pageNumber, limitNumber, skip } = getPaginationParams(page, limit);
+    const filter = {
+      targetType: "Review",
+      targetId: { $in: context.reviewIds },
+    };
+
+    const [comments, totalComments] = await Promise.all([
+      Comment.find(filter)
+        .populate("userId", "fullName avatar role")
+        .populate("parentCommentId", "content userId createdAt")
+        .populate({
+          path: "targetId",
+          select: "bookId rating comment",
+          populate: { path: "bookId", select: "title coverImage" },
+        })
+        .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(limitNumber)
+        .lean(),
+      Comment.countDocuments(filter),
+    ]);
+
+    return successResponse(res, "Lấy bình luận của Publisher thành công", {
+      comments,
+      pagination: {
+        totalComments,
+        currentPage: pageNumber,
+        totalPages: Math.ceil(totalComments / limitNumber),
+        limit: limitNumber,
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// Publisher trả lời một bình luận thuộc review của sách mình sở hữu
+const createPublisherReply = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const { content } = req.body;
+
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return errorResponse(res, "Comment ID không hợp lệ", 400);
+    }
+
+    const { error: contentError, value: trimmedContent } = validateTextField(
+      content,
+      "Nội dung trả lời"
+    );
+    if (contentError) {
+      return errorResponse(res, contentError, 400);
+    }
+
+    const [parent, context] = await Promise.all([
+      Comment.findById(id).lean(),
+      getPublisherContext(req.user._id),
+    ]);
+
+    if (!parent) {
+      return errorResponse(res, "Không tìm thấy bình luận", 404);
+    }
+
+    if (!context) {
+      return errorResponse(res, "Tài khoản chưa có hồ sơ Publisher", 404);
+    }
+
+    const isOwnedReview =
+      parent.targetType === "Review" &&
+      context.reviewIds.some(
+        (reviewId) => reviewId.toString() === parent.targetId.toString()
+      );
+
+    if (!isOwnedReview) {
+      return errorResponse(
+        res,
+        "Bạn chỉ được trả lời bình luận trên sách của mình",
+        403
+      );
+    }
+
+    const reply = await Comment.create({
+      userId: req.user._id,
+      targetType: parent.targetType,
+      targetId: parent.targetId,
+      parentCommentId: parent._id,
+      content: trimmedContent,
+    });
+
+    await reply.populate("userId", "fullName avatar role");
+
+    return successResponse(res, "Trả lời bình luận thành công", reply, 201);
+  } catch (error) {
+    next(error);
+  }
+};
+
+// ========================================
+// USER & PUBLIC CONTROLLERS
+// ========================================
+
 const createComment = async (req, res, next) => {
   try {
     const { targetType, targetId, content, parentCommentId } = req.body;
-
     const userId = req.user._id;
 
-    // Kiểm tra targetType
     const TargetModel = getTargetModel(targetType);
-
     if (!TargetModel) {
       return errorResponse(res, "Loại nội dung không hợp lệ", 400);
     }
 
-    // Kiểm tra targetId
     if (!targetId || !mongoose.Types.ObjectId.isValid(targetId)) {
       return errorResponse(res, "targetId không hợp lệ", 400);
     }
 
-    // Kiểm tra content
-    if (typeof content !== "string") {
-      return errorResponse(res, "Nội dung bình luận phải là chuỗi", 400);
+    const { error: contentError, value: trimmedContent } = validateTextField(
+      content,
+      "Nội dung bình luận"
+    );
+    if (contentError) {
+      return errorResponse(res, contentError, 400);
     }
 
-    const trimmedContent = content.trim();
-
-    if (!trimmedContent) {
-      return errorResponse(res, "Nội dung bình luận không được để trống", 400);
-    }
-
-    if (countCharacters(trimmedContent) > 2000) {
-      return errorResponse(
-        res,
-        "Nội dung bình luận không được vượt quá 2000 ký tự",
-        400,
-      );
-    }
-
-    // Kiểm tra nội dung mục tiêu tồn tại
-    const targetExists = await TargetModel.exists({
-      _id: targetId,
-    });
-
+    const targetExists = await TargetModel.exists({ _id: targetId });
     if (!targetExists) {
       return errorResponse(res, "Nội dung được bình luận không tồn tại", 404);
     }
 
-    // Kiểm tra Comment cha nếu đây là Reply
     let parentId = null;
 
     if (
@@ -141,13 +265,14 @@ const createComment = async (req, res, next) => {
         return errorResponse(res, "parentCommentId không hợp lệ", 400);
       }
 
-      const parentComment = await Comment.findById(parentCommentId);
+      const parentComment = await Comment.findById(parentCommentId)
+        .select("targetType targetId")
+        .lean();
 
       if (!parentComment) {
         return errorResponse(res, "Comment cha không tồn tại", 404);
       }
 
-      // Comment cha phải thuộc cùng nội dung mục tiêu
       if (
         parentComment.targetType !== targetType ||
         parentComment.targetId.toString() !== targetId.toString()
@@ -158,7 +283,6 @@ const createComment = async (req, res, next) => {
       parentId = parentComment._id;
     }
 
-    // Tạo Comment hoặc Reply
     const newComment = await Comment.create({
       userId,
       targetType,
@@ -178,7 +302,6 @@ const getCommentsByTarget = async (req, res, next) => {
     const { targetType, targetId } = req.params;
 
     const TargetModel = getTargetModel(targetType);
-
     if (!TargetModel) {
       return errorResponse(res, "Loại nội dung không hợp lệ", 400);
     }
@@ -187,51 +310,36 @@ const getCommentsByTarget = async (req, res, next) => {
       return errorResponse(res, "targetId không hợp lệ", 400);
     }
 
-    // Kiểm tra nội dung mục tiêu tồn tại
-    const targetExists = await TargetModel.exists({
-      _id: targetId,
-    });
-
+    const targetExists = await TargetModel.exists({ _id: targetId });
     if (!targetExists) {
       return errorResponse(res, "Nội dung không tồn tại", 404);
     }
 
-    // Lấy toàn bộ Comment thuộc nội dung mục tiêu
-    const comments = await Comment.find({
-      targetType,
-      targetId,
-    })
+    // Sử dụng .lean() để trả về plain JS object, tối ưu tốc độ dựng cây
+    const comments = await Comment.find({ targetType, targetId })
       .populate("userId", "fullName avatar")
-      .sort({ createdAt: 1 });
+      .sort({ createdAt: 1 })
+      .lean();
 
-    // Chuyển dữ liệu thành cây Comment nhiều cấp
     const commentMap = new Map();
-
     comments.forEach((comment) => {
-      const commentObject = comment.toObject();
-
-      commentObject.replies = [];
-
-      commentMap.set(comment._id.toString(), commentObject);
+      comment.replies = [];
+      commentMap.set(comment._id.toString(), comment);
     });
 
     const rootComments = [];
-
     comments.forEach((comment) => {
-      const commentObject = commentMap.get(comment._id.toString());
-
       if (comment.parentCommentId) {
-        const parentId = comment.parentCommentId.toString();
-
-        const parentComment = commentMap.get(parentId);
-
+        const parentComment = commentMap.get(
+          comment.parentCommentId.toString()
+        );
         if (parentComment) {
-          parentComment.replies.push(commentObject);
+          parentComment.replies.push(comment);
         } else {
-          rootComments.push(commentObject);
+          rootComments.push(comment);
         }
       } else {
-        rootComments.push(commentObject);
+        rootComments.push(comment);
       }
     });
 
@@ -257,7 +365,8 @@ const getCommentById = async (req, res, next) => {
     const comment = await Comment.findById(id)
       .populate("userId", "fullName avatar")
       .populate("targetId")
-      .populate("parentCommentId", "userId content createdAt");
+      .populate("parentCommentId", "userId content createdAt")
+      .lean();
 
     if (!comment) {
       return errorResponse(res, "Không tìm thấy bình luận", 404);
@@ -278,41 +387,28 @@ const updateComment = async (req, res, next) => {
       return errorResponse(res, "Comment ID không hợp lệ", 400);
     }
 
-    if (typeof content !== "string") {
-      return errorResponse(res, "Nội dung bình luận phải là chuỗi", 400);
-    }
-
-    const trimmedContent = content.trim();
-
-    if (!trimmedContent) {
-      return errorResponse(res, "Nội dung bình luận không được để trống", 400);
-    }
-
-    if (countCharacters(trimmedContent) > 2000) {
-      return errorResponse(
-        res,
-        "Nội dung bình luận không được vượt quá 2000 ký tự",
-        400,
-      );
+    const { error: contentError, value: trimmedContent } = validateTextField(
+      content,
+      "Nội dung bình luận"
+    );
+    if (contentError) {
+      return errorResponse(res, contentError, 400);
     }
 
     const comment = await Comment.findById(id);
-
     if (!comment) {
       return errorResponse(res, "Không tìm thấy bình luận", 404);
     }
 
-    // Chỉ người tạo Comment mới được chỉnh sửa
     if (comment.userId.toString() !== req.user._id.toString()) {
       return errorResponse(
         res,
         "Bạn chỉ được chỉnh sửa bình luận do mình tạo",
-        403,
+        403
       );
     }
 
     comment.content = trimmedContent;
-
     await comment.save();
 
     return successResponse(res, "Cập nhật bình luận thành công", comment);
@@ -331,28 +427,26 @@ const deleteComment = async (req, res, next) => {
       return errorResponse(res, "Comment ID không hợp lệ", 400);
     }
 
-    const comment = await Comment.findById(id);
+    const comment = await Comment.findById(id)
+      .select("_id userId targetType targetId")
+      .lean();
 
     if (!comment) {
       return errorResponse(res, "Không tìm thấy bình luận", 404);
     }
 
-    // Admin được xóa mọi Comment, người dùng khác chỉ được xóa Comment do mình tạo
     const isAdmin = req.user.role === "admin";
     const isOwner = comment.userId.toString() === req.user._id.toString();
 
     if (!isAdmin && !isOwner) {
-      return errorResponse(
-        res,
-        "Bạn không có quyền xóa bình luận này",
-        403,
-      );
+      return errorResponse(res, "Bạn không có quyền xóa bình luận này", 403);
     }
 
     session = await mongoose.startSession();
+    let deletedCount = 0;
 
     await session.withTransaction(async () => {
-      await deleteCommentTree(comment, session);
+      deletedCount = await deleteCommentTree(comment, session);
     });
 
     return successResponse(
@@ -360,8 +454,9 @@ const deleteComment = async (req, res, next) => {
       "Xóa bình luận và toàn bộ phản hồi thành công",
       {
         id,
+        deletedCount,
         message: "Đã xóa toàn bộ Comment cấp con",
-      },
+      }
     );
   } catch (error) {
     next(error);
@@ -381,34 +476,39 @@ const createCommentReport = async (req, res, next) => {
       return errorResponse(res, "Comment ID không hợp lệ", 400);
     }
 
-    if (typeof reason !== "string") {
-      return errorResponse(res, "Lý do báo cáo phải là chuỗi", 400);
+    const { error: reasonError, value: trimmedReason } = validateTextField(
+      reason,
+      "Lý do báo cáo"
+    );
+    if (reasonError) {
+      return errorResponse(res, reasonError, 400);
     }
 
-    const trimmedReason = reason.trim();
-
-    if (!trimmedReason) {
-      return errorResponse(res, "Lý do báo cáo không được để trống", 400);
+    const commentExists = await Comment.exists({ _id: id });
+    if (!commentExists) {
+      return errorResponse(res, "Không tìm thấy bình luận cần báo cáo", 404);
     }
 
-    if (countCharacters(trimmedReason) > 2000) {
+    // Chặn gửi trùng báo cáo khi đã có báo cáo đang chờ xử lý
+    const existingReport = await Report.exists({
+      userId: req.user._id,
+      targetType: "Comment",
+      targetId: id,
+      status: "pending",
+    });
+
+    if (existingReport) {
       return errorResponse(
         res,
-        "Lý do báo cáo không được vượt quá 2000 ký tự",
-        400,
+        "Bạn đã báo cáo bình luận này và đang chờ xử lý",
+        400
       );
-    }
-
-    const comment = await Comment.findById(id);
-
-    if (!comment) {
-      return errorResponse(res, "Không tìm thấy bình luận cần báo cáo", 404);
     }
 
     const report = await Report.create({
       userId: req.user._id,
       targetType: "Comment",
-      targetId: comment._id,
+      targetId: id,
       reason: trimmedReason,
     });
 
@@ -416,12 +516,16 @@ const createCommentReport = async (req, res, next) => {
       res,
       "Gửi báo cáo bình luận thành công",
       report,
-      201,
+      201
     );
   } catch (error) {
     next(error);
   }
 };
+
+// ========================================
+// ADMIN CONTROLLERS
+// ========================================
 
 const resolveCommentReport = async (req, res, next) => {
   let session;
@@ -430,7 +534,6 @@ const resolveCommentReport = async (req, res, next) => {
     const { reportId } = req.params;
     const { decision } = req.body;
 
-    // Chỉ Admin được xử lý báo cáo
     if (req.user.role !== "admin") {
       return errorResponse(res, "Chỉ Admin mới được xử lý báo cáo", 403);
     }
@@ -444,7 +547,6 @@ const resolveCommentReport = async (req, res, next) => {
     }
 
     session = await mongoose.startSession();
-
     let updatedReport;
 
     await session.withTransaction(async () => {
@@ -461,22 +563,18 @@ const resolveCommentReport = async (req, res, next) => {
         throw createHttpError(400, "Báo cáo này đã được xử lý");
       }
 
-      // Kiểm tra Comment được báo cáo
-      const comment = await Comment.findById(report.targetId).session(session);
+      const comment = await Comment.findById(report.targetId)
+        .select("_id targetType targetId")
+        .lean()
+        .session(session);
 
-      if (!comment) {
-        throw createHttpError(404, "Comment được báo cáo không còn tồn tại");
-      }
-
-      // Nếu xác nhận vi phạm: xóa Comment và toàn bộ Reply
-      if (decision === "resolved") {
+      // Nếu xác nhận vi phạm và bình luận vẫn còn tồn tại thì tiến hành xóa cây bình luận
+      if (decision === "resolved" && comment) {
         await deleteCommentTree(comment, session);
       }
 
-      // Giữ lại Report để lưu lịch sử xử lý
       report.adminId = req.user._id;
       report.status = decision;
-
       await report.save({ session });
 
       updatedReport = report;
@@ -485,15 +583,14 @@ const resolveCommentReport = async (req, res, next) => {
     return successResponse(
       res,
       decision === "resolved"
-        ? "Đã xác nhận vi phạm và xóa bình luận"
+        ? "Đã xác nhận vi phạm và xử lý bình luận"
         : "Đã từ chối báo cáo bình luận",
-      updatedReport,
+      updatedReport
     );
   } catch (error) {
     if (error.statusCode) {
       return errorResponse(res, error.message, error.statusCode);
     }
-
     next(error);
   } finally {
     if (session) {
@@ -501,13 +598,14 @@ const resolveCommentReport = async (req, res, next) => {
     }
   }
 };
-// ========================================
-// ADMIN COMMENT MANAGEMENT
-// ========================================
 
 // Admin lấy danh sách toàn bộ Comment
 const getAllComments = async (req, res, next) => {
   try {
+    if (req.user.role !== "admin") {
+      return errorResponse(res, "Chỉ Admin mới có quyền truy cập", 403);
+    }
+
     const {
       search,
       targetType,
@@ -519,7 +617,6 @@ const getAllComments = async (req, res, next) => {
 
     const filter = {};
 
-    // Tìm kiếm theo nội dung Comment
     if (typeof search === "string" && search.trim()) {
       filter.content = {
         $regex: escapeRegex(search.trim()),
@@ -527,40 +624,28 @@ const getAllComments = async (req, res, next) => {
       };
     }
 
-    // Lọc theo loại nội dung
     if (targetType) {
       if (!["Review", "ForumTopic"].includes(targetType)) {
         return errorResponse(res, "Loại nội dung không hợp lệ", 400);
       }
-
       filter.targetType = targetType;
     }
 
-    // Lọc theo nội dung mục tiêu
     if (targetId) {
       if (!mongoose.Types.ObjectId.isValid(targetId)) {
         return errorResponse(res, "targetId không hợp lệ", 400);
       }
-
       filter.targetId = targetId;
     }
 
-    // Lọc theo người tạo Comment
     if (userId) {
       if (!mongoose.Types.ObjectId.isValid(userId)) {
         return errorResponse(res, "userId không hợp lệ", 400);
       }
-
       filter.userId = userId;
     }
 
-    const pageNumber = Math.max(parseInt(page, 10) || 1, 1);
-    const limitNumber = Math.min(
-      Math.max(parseInt(limit, 10) || 10, 1),
-      100,
-    );
-
-    const skip = (pageNumber - 1) * limitNumber;
+    const { pageNumber, limitNumber, skip } = getPaginationParams(page, limit);
 
     const [comments, totalComments] = await Promise.all([
       Comment.find(filter)
@@ -568,24 +653,20 @@ const getAllComments = async (req, res, next) => {
         .populate("parentCommentId", "content userId")
         .sort({ createdAt: -1 })
         .skip(skip)
-        .limit(limitNumber),
-
+        .limit(limitNumber)
+        .lean(),
       Comment.countDocuments(filter),
     ]);
 
-    return successResponse(
-      res,
-      "Lấy danh sách Comment thành công",
-      {
-        comments,
-        pagination: {
-          totalComments,
-          currentPage: pageNumber,
-          totalPages: Math.ceil(totalComments / limitNumber),
-          limit: limitNumber,
-        },
+    return successResponse(res, "Lấy danh sách Comment thành công", {
+      comments,
+      pagination: {
+        totalComments,
+        currentPage: pageNumber,
+        totalPages: Math.ceil(totalComments / limitNumber),
+        limit: limitNumber,
       },
-    );
+    });
   } catch (error) {
     next(error);
   }
@@ -594,6 +675,10 @@ const getAllComments = async (req, res, next) => {
 // Admin xem chi tiết Comment
 const getAdminCommentById = async (req, res, next) => {
   try {
+    if (req.user.role !== "admin") {
+      return errorResponse(res, "Chỉ Admin mới có quyền truy cập", 403);
+    }
+
     const { id } = req.params;
 
     if (!mongoose.Types.ObjectId.isValid(id)) {
@@ -603,23 +688,22 @@ const getAdminCommentById = async (req, res, next) => {
     const comment = await Comment.findById(id)
       .populate("userId", "fullName email avatar role")
       .populate("parentCommentId", "content userId createdAt")
-      .populate("targetId");
+      .populate("targetId")
+      .lean();
 
     if (!comment) {
       return errorResponse(res, "Không tìm thấy Comment", 404);
     }
 
-    return successResponse(
-      res,
-      "Lấy thông tin Comment thành công",
-      comment,
-    );
+    return successResponse(res, "Lấy thông tin Comment thành công", comment);
   } catch (error) {
     next(error);
   }
 };
 
 module.exports = {
+  getPublisherComments,
+  createPublisherReply,
   createComment,
   getCommentsByTarget,
   getCommentById,

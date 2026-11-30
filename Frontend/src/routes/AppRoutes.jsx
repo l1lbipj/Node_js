@@ -35,6 +35,7 @@ import PublisherApplication from "../pages/reader/PublisherApplication";
 
 import PublisherDashboard from "../pages/publisher/PublisherDashboard";
 import PublisherReviews from "../pages/publisher/PublisherReviews";
+import PublisherBooks from "../pages/publisher/PublisherBooks";
 import PublisherRestrictedManagement from "../pages/publisher/PublisherRestrictedManagement";
 
 // ==============================
@@ -176,34 +177,11 @@ const AppRoutes = () => {
             ============================== */}
 
             <Route element={<RoleRoute allowedRoles={["publisher"]} />}>
-              <Route
-                path="/publisher"
-                element={<PublisherDashboard />}
-              />
-
-              <Route
-                path="/publisher/books"
-                element={<PublisherDashboard />}
-              />
-
-              <Route
-                path="/publisher/reviews"
-                element={<PublisherReviews />}
-              />
-
-              <Route
-                path="/publisher/comments"
-                element={
-                  <PublisherRestrictedManagement type="comments" />
-                }
-              />
-
-              <Route
-                path="/publisher/reports"
-                element={
-                  <PublisherRestrictedManagement type="reports" />
-                }
-              />
+              <Route path="/publisher" element={<PublisherDashboard />} />
+              <Route path="/publisher/books" element={<PublisherBooks />} />
+              <Route path="/publisher/reviews" element={<PublisherReviews />} />
+              <Route path="/publisher/comments" element={<PublisherRestrictedManagement type="comments" />} />
+              <Route path="/publisher/reports" element={<PublisherRestrictedManagement type="reports" />} />
             </Route>
 
             {/* ==============================

@@ -1,4 +1,3 @@
-
 import { useCallback, useEffect, useState } from "react";
 import {
   Card,
@@ -14,6 +13,7 @@ import {
   Button,
   Space,
   Empty,
+  Tooltip,
 } from "antd";
 
 import {
@@ -33,6 +33,163 @@ import dashboardService from "../../services/dashboardService";
 
 const { Title, Text } = Typography;
 
+// --- CÁC HÀM & TỪ ĐIỂN CHUẨN HÓA NHẬT KÝ HOẠT ĐỘNG ---
+const entityLabels = {
+  user: "Người dùng",
+  book: "Sách",
+  review: "Đánh giá",
+  comment: "Bình luận",
+  forumTopic: "Chủ đề diễn đàn",
+  feedback: "Phản hồi",
+  report: "Báo cáo",
+  publisher: "Nhà xuất bản",
+  system: "Hệ thống",
+};
+
+const entityColors = {
+  user: "blue",
+  book: "green",
+  review: "gold",
+  comment: "cyan",
+  forumTopic: "purple",
+  feedback: "geekblue",
+  report: "red",
+  publisher: "orange",
+  system: "default",
+};
+
+const actionLabels = {
+  CREATE: "Tạo mới",
+  POST: "Tạo mới",
+  UPDATE: "Cập nhật",
+  PUT: "Cập nhật",
+  PATCH: "Cập nhật",
+  DELETE: "Xóa",
+  LOGIN: "Đăng nhập",
+  LOGOUT: "Đăng xuất",
+  APPROVE: "Phê duyệt",
+  REJECT: "Từ chối",
+  BLOCK: "Khóa tài khoản",
+  UNBLOCK: "Mở khóa tài khoản",
+};
+
+const actionColors = {
+  CREATE: "green",
+  POST: "green",
+  UPDATE: "blue",
+  PUT: "blue",
+  PATCH: "blue",
+  DELETE: "red",
+  LOGIN: "cyan",
+  LOGOUT: "default",
+  APPROVE: "green",
+  REJECT: "volcano",
+  BLOCK: "red",
+  UNBLOCK: "geekblue",
+};
+
+const actionVerbs = {
+  CREATE: "đã tạo mới",
+  POST: "đã tạo mới",
+  UPDATE: "đã cập nhật",
+  PUT: "đã cập nhật",
+  PATCH: "đã cập nhật",
+  DELETE: "đã xóa",
+  LOGIN: "đã đăng nhập vào",
+  LOGOUT: "đã đăng xuất khỏi",
+  APPROVE: "đã phê duyệt",
+  REJECT: "đã từ chối",
+  BLOCK: "đã khóa",
+  UNBLOCK: "đã mở khóa",
+};
+
+const customRouteRules = [
+  { pattern: /\/login/i, text: "đã đăng nhập vào hệ thống" },
+  { pattern: /\/logout/i, text: "đã đăng xuất khỏi hệ thống" },
+  { pattern: /\/register|\/signup/i, text: "đã đăng ký tài khoản mới" },
+  { pattern: /\/change-password|\/reset-password/i, text: "đã thay đổi mật khẩu" },
+  { pattern: /\/profile/i, text: "đã cập nhật thông tin cá nhân" },
+  { pattern: /\/approve/i, text: "đã phê duyệt nội dung" },
+  { pattern: /\/reject/i, text: "đã từ chối nội dung" },
+  { pattern: /\/ban|\/block|\/lock/i, text: "đã khóa tài khoản người dùng" },
+  { pattern: /\/unban|\/unblock|\/unlock/i, text: "đã mở khóa tài khoản người dùng" },
+  { pattern: /\/status/i, text: "đã thay đổi trạng thái" },
+  { pattern: /\/role/i, text: "đã thay đổi phân quyền người dùng" },
+];
+
+const getEntityLabel = (value) => entityLabels[value] || "Dữ liệu hệ thống";
+
+const getEntityColor = (value) => entityColors[value] || "default";
+
+const normalizeActionKey = (action, description = "") => {
+  if (action) {
+    const upper = action.trim().toUpperCase();
+    if (actionLabels[upper]) return upper;
+  }
+
+  const methodMatch = description.match(/\b(POST|PUT|PATCH|DELETE)\b/i);
+  if (methodMatch) {
+    return methodMatch[1].toUpperCase();
+  }
+
+  return "UPDATE";
+};
+
+const getActionLabel = (action, description) => {
+  const key = normalizeActionKey(action, description);
+  return actionLabels[key] || "Thao tác hệ thống";
+};
+
+const getActionColor = (action, description) => {
+  const key = normalizeActionKey(action, description);
+  return actionColors[key] || "default";
+};
+
+const formatActivityDescription = (
+  description,
+  action,
+  entityType,
+  actorName
+) => {
+  const actor = actorName || "Người dùng";
+  const rawDesc = (description || "").trim();
+
+  const isEndpoint =
+    /(?:^|\s)(?:GET|POST|PUT|PATCH|DELETE)\s+\/[^\s]*/i.test(rawDesc) ||
+    /^\/api\/[^\s]*/i.test(rawDesc) ||
+    /^\/[a-z0-9-_]+\//i.test(rawDesc);
+
+  if (rawDesc && !isEndpoint) {
+    return rawDesc;
+  }
+
+  if (rawDesc) {
+    const matchedRule = customRouteRules.find((rule) =>
+      rule.pattern.test(rawDesc)
+    );
+    if (matchedRule) {
+      return `${actor} ${matchedRule.text}`;
+    }
+  }
+
+  const actionKey = normalizeActionKey(action, rawDesc);
+  const verb = actionVerbs[actionKey] || "đã thao tác với";
+  const target = getEntityLabel(entityType).toLocaleLowerCase("vi-VN");
+
+  return `${actor} ${verb} ${target}`;
+};
+
+const formatDate = (date) => {
+  if (!date || Number.isNaN(new Date(date).getTime())) {
+    return "Không xác định";
+  }
+
+  return new Date(date).toLocaleString("vi-VN", {
+    hour12: false,
+  });
+};
+
+// --- COMPONENT CHÍNH ---
 const AdminDashboard = () => {
   const { token } = useAuth();
 
@@ -213,10 +370,11 @@ const AdminDashboard = () => {
     {
       title: "Người dùng",
       key: "user",
+      width: 200,
       render: (_, record) => (
         <Space>
           <UserOutlined />
-          {record.userId?.fullName || "Không xác định"}
+          <Text strong>{record.userId?.fullName || "Không xác định"}</Text>
         </Space>
       ),
     },
@@ -224,30 +382,50 @@ const AdminDashboard = () => {
       title: "Hoạt động",
       dataIndex: "action",
       key: "action",
-      render: (action) => action || "N/A",
+      width: 140,
+      render: (action, record) => (
+        <Tag color={getActionColor(action, record.description)}>
+          {getActionLabel(action, record.description)}
+        </Tag>
+      ),
     },
     {
       title: "Loại đối tượng",
       dataIndex: "entityType",
       key: "entityType",
+      width: 150,
       render: (entityType) => (
-        <Tag color="blue">{entityType || "N/A"}</Tag>
+        <Tag color={getEntityColor(entityType)}>
+          {getEntityLabel(entityType)}
+        </Tag>
       ),
     },
     {
       title: "Mô tả",
       dataIndex: "description",
       key: "description",
-      render: (description) => description || "Không có mô tả",
+      ellipsis: true,
+      render: (description, record) => {
+        const readableText = formatActivityDescription(
+          description,
+          record.action,
+          record.entityType,
+          record.userId?.fullName
+        );
+
+        return (
+          <Tooltip title={readableText}>
+            <span>{readableText}</span>
+          </Tooltip>
+        );
+      },
     },
     {
       title: "Thời gian",
       dataIndex: "createdAt",
       key: "createdAt",
-      render: (date) =>
-        date && !Number.isNaN(new Date(date).getTime())
-          ? new Date(date).toLocaleString("vi-VN")
-          : "Không xác định",
+      width: 180,
+      render: (date) => formatDate(date),
     },
   ];
 
@@ -401,7 +579,7 @@ const AdminDashboard = () => {
             pageSize: 10,
             showSizeChanger: false,
           }}
-          scroll={{ x: 800 }}
+          scroll={{ x: 850 }}
           locale={{
             emptyText: (
               <Empty description="Chưa có hoạt động nào" />

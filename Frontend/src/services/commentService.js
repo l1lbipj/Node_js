@@ -1,7 +1,33 @@
-
 import api from "./api";
 
 const commentService = {
+  // Publisher lấy bình luận trên đánh giá thuộc sách của mình
+  getPublisherComments: async (token, params = {}) => {
+    const response = await api.get("/comments/publisher", {
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+      params,
+    });
+
+    return response.data;
+  },
+
+  // Publisher trả lời bình luận trên sách của mình
+  replyPublisherComment: async (token, commentId, content) => {
+    const response = await api.post(
+      `/comments/${commentId}/reply`,
+      { content },
+      {
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      }
+    );
+
+    return response.data;
+  },
+
   // ========================================
   // FORUM COMMENT
   // ========================================
