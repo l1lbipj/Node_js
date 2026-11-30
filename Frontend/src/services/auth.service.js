@@ -39,7 +39,7 @@ const authService = {
   },
 
   googleLogin: () => {
-    window.location.href = `${import.meta.env.VITE_API_BASE_URL}/auth/google`;
+    window.location.href = `${api.defaults.baseURL}/auth/google`;
   },
 };
 
