@@ -15,6 +15,7 @@ const entityTypeByRoute = {
   "forum-topics": "forumTopic",
   reports: "report",
   publishers: "publisher",
+  "publisher-applications": "publisher",
 };
 
 const activityLogMiddleware = (req, res, next) => {

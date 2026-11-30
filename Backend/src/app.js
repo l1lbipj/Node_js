@@ -19,6 +19,8 @@ const reportRoutes = require("./routes/report.routes");
 const forumTopicRoutes = require("./routes/forumTopic.routes");
 const activityLogRoutes = require("./routes/activityLog.routes");
 const dashboardRoutes = require("./routes/dashboard.routes");
+const notificationRoutes = require("./routes/notification.routes");
+const publisherApplicationRoutes = require("./routes/publisherApplication.routes");
 
 // Middleware
 app.use(express.json());
@@ -34,7 +36,12 @@ app.use(
   cors({
     origin: (origin, callback) => {
       // Cho phép request không có Origin (server-to-server, health checks...)
-      if (!origin || allowedOrigins.includes(origin)) {
+      if (
+        !origin ||
+        allowedOrigins.includes(origin) ||
+        (process.env.NODE_ENV !== "production" &&
+          /^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(origin))
+      ) {
         return callback(null, true);
       }
 
@@ -67,6 +74,8 @@ app.use("/api/reports", reportRoutes);
 app.use("/api/forum-topics", forumTopicRoutes);
 app.use("/api/activity-logs", activityLogRoutes);
 app.use("/api/dashboard", dashboardRoutes);
+app.use("/api/notifications", notificationRoutes);
+app.use("/api/publisher-applications", publisherApplicationRoutes);
 
 // Error handling
 app.use(notFound);

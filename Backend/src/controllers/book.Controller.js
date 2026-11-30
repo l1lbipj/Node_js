@@ -74,7 +74,7 @@ const isValidPublishDate = (value) => {
 const getAllBooks = async (req, res, next) => {
   try {
     const books = await Book.find()
-      .populate("publisherId", "name email")
+      .populate("publisherId", "name email userId")
       .sort({ createdAt: -1 });
 
     return successResponse(
@@ -104,7 +104,7 @@ const getBookById = async (req, res, next) => {
 
     const book = await Book.findById(id).populate(
       "publisherId",
-      "name email",
+      "name email userId",
     );
 
     if (!book) {
@@ -361,7 +361,7 @@ const updateBook = async (req, res, next) => {
         new: true,
         runValidators: true,
       },
-    ).populate("publisherId", "name email");
+    ).populate("publisherId", "name email userId");
 
     return successResponse(
       res,

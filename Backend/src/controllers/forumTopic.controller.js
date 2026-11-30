@@ -3,11 +3,17 @@ const ForumTopic = require("../models/forumTopic.model");
 const Comment = require("../models/comment.model");
 const { successResponse, errorResponse } = require("../utils/apiResponse");
 
+const VALID_CATEGORIES = ["Discussion", "Recommendation", "Question", "Other"];
+
+const escapeRegex = (value) => {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+};
+
 // ========================================
-// ADMIN FORUM TOPIC MANAGEMENT
+// FORUM TOPIC MANAGEMENT
 // ========================================
 
-// Admin lấy danh sách ForumTopic
+// Lấy danh sách ForumTopic
 const getAllForumTopics = async (req, res, next) => {
   try {
     const {
@@ -21,17 +27,18 @@ const getAllForumTopics = async (req, res, next) => {
     const filter = {};
 
     // Tìm kiếm theo tiêu đề hoặc nội dung
-    if (search) {
+    if (typeof search === "string" && search.trim()) {
+      const keyword = escapeRegex(search.trim());
       filter.$or = [
         {
           title: {
-            $regex: search.trim(),
+            $regex: keyword,
             $options: "i",
           },
         },
         {
           content: {
-            $regex: search.trim(),
+            $regex: keyword,
             $options: "i",
           },
         },
@@ -40,14 +47,7 @@ const getAllForumTopics = async (req, res, next) => {
 
     // Lọc theo danh mục
     if (category) {
-      const validCategories = [
-        "Discussion",
-        "Recommendation",
-        "Question",
-        "Other",
-      ];
-
-      if (!validCategories.includes(category)) {
+      if (!VALID_CATEGORIES.includes(category)) {
         return errorResponse(
           res,
           "Danh mục ForumTopic không hợp lệ",
@@ -104,7 +104,115 @@ const getAllForumTopics = async (req, res, next) => {
   }
 };
 
-// Admin xem chi tiết ForumTopic
+// Tạo ForumTopic
+const createForumTopic = async (req, res, next) => {
+  try {
+    const { title, content, category } = req.body;
+
+    if (typeof title !== "string" || !title.trim()) {
+      return errorResponse(res, "Tiêu đề chủ đề không được để trống", 400);
+    }
+
+    if (title.trim().length > 200) {
+      return errorResponse(res, "Tiêu đề không được vượt quá 200 ký tự", 400);
+    }
+
+    if (typeof content !== "string" || !content.trim()) {
+      return errorResponse(res, "Nội dung chủ đề không được để trống", 400);
+    }
+
+    if (content.trim().length > 5000) {
+      return errorResponse(res, "Nội dung không được vượt quá 5000 ký tự", 400);
+    }
+
+    if (!VALID_CATEGORIES.includes(category)) {
+      return errorResponse(res, "Danh mục chủ đề không hợp lệ", 400);
+    }
+
+    const topic = await ForumTopic.create({
+      userId: req.user._id,
+      title: title.trim(),
+      content: content.trim(),
+      category,
+    });
+
+    await topic.populate("userId", "fullName email avatar role");
+
+    return successResponse(res, "Tạo chủ đề diễn đàn thành công", topic, 201);
+  } catch (error) {
+    next(error);
+  }
+};
+
+// Cập nhật ForumTopic (chỉ chủ sở hữu)
+const updateForumTopic = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const { title, content, category } = req.body;
+
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return errorResponse(res, "ForumTopic ID không hợp lệ", 400);
+    }
+
+    const forumTopic = await ForumTopic.findById(id);
+
+    if (!forumTopic) {
+      return errorResponse(res, "Không tìm thấy ForumTopic", 404);
+    }
+
+    if (forumTopic.userId.toString() !== req.user._id.toString()) {
+      return errorResponse(
+        res,
+        "Bạn chỉ được chỉnh sửa chủ đề do mình tạo",
+        403,
+      );
+    }
+
+    if (title !== undefined) {
+      if (typeof title !== "string" || !title.trim()) {
+        return errorResponse(res, "Tiêu đề chủ đề không được để trống", 400);
+      }
+      if (title.trim().length > 200) {
+        return errorResponse(res, "Tiêu đề không được vượt quá 200 ký tự", 400);
+      }
+      forumTopic.title = title.trim();
+    }
+
+    if (content !== undefined) {
+      if (typeof content !== "string" || !content.trim()) {
+        return errorResponse(res, "Nội dung chủ đề không được để trống", 400);
+      }
+      if (content.trim().length > 5000) {
+        return errorResponse(
+          res,
+          "Nội dung không được vượt quá 5000 ký tự",
+          400,
+        );
+      }
+      forumTopic.content = content.trim();
+    }
+
+    if (category !== undefined) {
+      if (!VALID_CATEGORIES.includes(category)) {
+        return errorResponse(res, "Danh mục chủ đề không hợp lệ", 400);
+      }
+      forumTopic.category = category;
+    }
+
+    await forumTopic.save();
+    await forumTopic.populate("userId", "fullName email avatar role");
+
+    return successResponse(
+      res,
+      "Cập nhật chủ đề diễn đàn thành công",
+      forumTopic,
+    );
+  } catch (error) {
+    next(error);
+  }
+};
+
+// Xem chi tiết ForumTopic
 const getForumTopicById = async (req, res, next) => {
   try {
     const { id } = req.params;
@@ -132,7 +240,7 @@ const getForumTopicById = async (req, res, next) => {
   }
 };
 
-// Admin xóa ForumTopic
+// Xóa ForumTopic (Admin hoặc chủ sở hữu)
 const deleteForumTopic = async (req, res, next) => {
   let session;
 
@@ -147,6 +255,17 @@ const deleteForumTopic = async (req, res, next) => {
 
     if (!forumTopic) {
       return errorResponse(res, "Không tìm thấy ForumTopic", 404);
+    }
+
+    const isAdmin = req.user.role === "admin";
+    const isOwner = forumTopic.userId.toString() === req.user._id.toString();
+
+    if (!isAdmin && !isOwner) {
+      return errorResponse(
+        res,
+        "Bạn không có quyền xóa chủ đề này",
+        403,
+      );
     }
 
     session = await mongoose.startSession();
@@ -188,6 +307,8 @@ const deleteForumTopic = async (req, res, next) => {
 
 module.exports = {
   getAllForumTopics,
+  createForumTopic,
+  updateForumTopic,
   getForumTopicById,
   deleteForumTopic,
 };

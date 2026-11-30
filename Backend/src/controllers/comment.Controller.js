@@ -6,6 +6,10 @@ const Report = require("../models/report.model");
 const { successResponse, errorResponse } = require("../utils/apiResponse");
 const countCharacters = require("../utils/countCharacters");
 
+const escapeRegex = (value) => {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+};
+
 // Tạo lỗi HTTP để xử lý trong try/catch
 const createHttpError = (statusCode, message) => {
   const error = new Error(message);
@@ -299,15 +303,10 @@ const updateComment = async (req, res, next) => {
     }
 
     // Chỉ người tạo Comment mới được chỉnh sửa
-    // Admin được xóa mọi Comment.
-// Người dùng khác chỉ được xóa Comment do mình tạo.
-    const isAdmin = req.user.role === "admin";
-    const isOwner = comment.userId.toString() === req.user._id.toString();
-
-    if (!isAdmin && !isOwner) {
+    if (comment.userId.toString() !== req.user._id.toString()) {
       return errorResponse(
         res,
-        "Bạn không có quyền xóa bình luận này",
+        "Bạn chỉ được chỉnh sửa bình luận do mình tạo",
         403,
       );
     }
@@ -338,9 +337,16 @@ const deleteComment = async (req, res, next) => {
       return errorResponse(res, "Không tìm thấy bình luận", 404);
     }
 
-    // Chỉ người tạo Comment mới được xóa
-    if (comment.userId.toString() !== req.user._id.toString()) {
-      return errorResponse(res, "Bạn chỉ được xóa bình luận do mình tạo", 403);
+    // Admin được xóa mọi Comment, người dùng khác chỉ được xóa Comment do mình tạo
+    const isAdmin = req.user.role === "admin";
+    const isOwner = comment.userId.toString() === req.user._id.toString();
+
+    if (!isAdmin && !isOwner) {
+      return errorResponse(
+        res,
+        "Bạn không có quyền xóa bình luận này",
+        403,
+      );
     }
 
     session = await mongoose.startSession();
