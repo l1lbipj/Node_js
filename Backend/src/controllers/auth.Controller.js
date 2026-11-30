@@ -281,7 +281,13 @@ const googleCallback = async (req, res, next) => {
     // Chuyển kết quả về Frontend
     const frontendUrl =
       process.env.FRONTEND_URL ||
-      `http://localhost:${process.env.PORT_FRONTEND || 5173}`;
+      (process.env.NODE_ENV === "production"
+        ? null
+        : `http://localhost:${process.env.PORT_FRONTEND || 5173}`);
+
+    if (!frontendUrl) {
+      return errorResponse(res, "FRONTEND_URL chưa được cấu hình", 500);
+    }
 
     const redirectUrl = new URL("/auth/google/callback", frontendUrl);
 
