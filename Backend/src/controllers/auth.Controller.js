@@ -289,7 +289,29 @@ const googleCallback = async (req, res, next) => {
       return errorResponse(res, "FRONTEND_URL chưa được cấu hình", 500);
     }
 
-    const redirectUrl = new URL("/auth/google/callback", frontendUrl);
+    let frontendOrigin;
+
+    try {
+      const parsedFrontendUrl = new URL(frontendUrl);
+
+      if (!["http:", "https:"].includes(parsedFrontendUrl.protocol)) {
+        return errorResponse(
+          res,
+          "FRONTEND_URL phải bắt đầu bằng http:// hoặc https://",
+          500,
+        );
+      }
+
+      frontendOrigin = parsedFrontendUrl.origin;
+    } catch {
+      return errorResponse(
+        res,
+        "FRONTEND_URL không hợp lệ; hãy dùng URL bắt đầu bằng https://",
+        500,
+      );
+    }
+
+    const redirectUrl = new URL("/auth/google/callback", frontendOrigin);
 
     // Dùng URL fragment để token không được gửi trong HTTP request tiếp theo
     redirectUrl.hash = new URLSearchParams({ token }).toString();
